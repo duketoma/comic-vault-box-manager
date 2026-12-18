@@ -1235,7 +1235,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
       return {
         boxName: `Box ${box.id}`,
         usedUnits: Number(usedThickness.toFixed(1)),
-        maxCapacity: Math.min(150, box.maxCapacity),
+        maxCapacity: Math.max(1, box.maxCapacity || 150),
         itemCount: boxComics.length,
       };
     });
@@ -1395,7 +1395,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
           </div>
           <div>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Storage Boxes</p>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">{boxes.length} Short Boxes</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">{boxes.length} Storage Boxes</h3>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Capacity tracking</p>
           </div>
         </div>
@@ -3666,7 +3666,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                 <Boxes className="w-4 h-4 text-slate-700 dark:text-slate-300" />
                 <span>Storage Box Capacity Utilization (Units)</span>
               </h3>
-              <span className="text-xs text-slate-500 dark:text-slate-400">Max ~150 per box</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">Used vs. container capacity</span>
             </div>
 
             <div className="h-64 mt-4">

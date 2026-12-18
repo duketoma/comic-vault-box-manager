@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { ComicBook, StorageBox } from '../types';
+import { getStorageBoxPreset } from './boxUtils';
 import {
   createProceduralCoverTexture,
   fetchImageAsTexture,
@@ -183,9 +184,10 @@ function createShelfBoxLabelTexture(box: StorageBox): THREE.CanvasTexture {
     const displayName = cleanName.length > 18 ? `${cleanName.slice(0, 16)}…` : cleanName;
     ctx.fillText(displayName, 128, 82);
 
+    const preset = getStorageBoxPreset(box.boxType, box.maxCapacity);
     ctx.fillStyle = '#64748b';
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText(`${box.maxCapacity || 150} UNITS`, 128, 108);
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.fillText(`${preset.shortLabel.toUpperCase()} • ${box.maxCapacity || 150}U`, 128, 108);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -379,7 +381,7 @@ export function buildVaultRoomEnvironment(options: {
     roughness: 0.72,
     metalness: 0.12,
   });
-  const floorGeo = new THREE.PlaneGeometry(75, 75);
+  const floorGeo = new THREE.PlaneGeometry(96, 96);
   const floorMesh = new THREE.Mesh(floorGeo, floorMaterial);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.y = floorY;
@@ -391,15 +393,17 @@ export function buildVaultRoomEnvironment(options: {
     roughness: 0.88,
     metalness: 0.05,
   });
-  const backWallZ = -14.8;
-  const backWallGeo = new THREE.PlaneGeometry(75, 28);
+  // Push rack & back wall back dynamically when inspecting long boxes or mega containers
+  const rackZ = Math.min(-12.2, -(tableDepth / 2 + 6.0));
+  const backWallZ = rackZ - 2.6;
+  const backWallGeo = new THREE.PlaneGeometry(96, 32);
   const backWallMesh = new THREE.Mesh(backWallGeo, wallMaterial);
-  backWallMesh.position.set(0, floorY + 14, backWallZ);
+  backWallMesh.position.set(0, floorY + 16, backWallZ);
   backWallMesh.receiveShadow = true;
   group.add(backWallMesh);
 
   // Subtle architectural baseboard
-  const baseboardGeo = new THREE.BoxGeometry(75, 0.55, 0.2);
+  const baseboardGeo = new THREE.BoxGeometry(96, 0.55, 0.2);
   const baseboard = new THREE.Mesh(baseboardGeo, steelMat);
   baseboard.position.set(0, floorY + 0.275, backWallZ + 0.1);
   group.add(baseboard);
@@ -411,7 +415,6 @@ export function buildVaultRoomEnvironment(options: {
   const boxesPerTier = Math.max(4, Math.min(6, Math.ceil(rackBoxes.length / 3) || 4));
   const numTiers = Math.max(3, Math.ceil(Math.max(rackBoxes.length, 1) / boxesPerTier));
 
-  const rackZ = -12.2;
   const rackWidth = Math.max(15.5, boxesPerTier * 2.55 + 1.4);
   const rackDepth = 3.2;
   const tierSpacing = 3.1;

@@ -86,7 +86,7 @@ export function initializeScene(
   controls.dampingFactor = 0.08;
   controls.screenSpacePanning = true;
   controls.minDistance = 2.5;
-  controls.maxDistance = 32.0;
+  controls.maxDistance = 55.0;
   // Prevent camera from orbiting below the tabletop
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
   controls.target.set(0, 0, 0);

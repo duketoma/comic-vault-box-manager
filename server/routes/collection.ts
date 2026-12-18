@@ -2,6 +2,7 @@ import express from 'express';
 import { ComicBook } from '../../src/types';
 import { isSampleComicId, isE2ETestComicId, isE2ETestComicRecord } from '../../src/data/initialData';
 import { sortComicsByBoxOrder } from '../../src/utils/comicSortUtils';
+import { clampBoxCapacity, normalizeBoxType } from '../../src/utils/boxUtils';
 import { getFirestoreDb, isFirestoreConfigured } from '../firebaseAdmin.ts';
 import { optionalAuth } from '../middleware/auth.ts';
 import { quotaMiddleware } from '../middleware/quota.ts';
@@ -65,17 +66,47 @@ function normalizeServerComicPayload(comic: Record<string, any>): Record<string,
 }
 
 function mapPgBoxRow(box: Record<string, any>, fallbackTimestamp: string) {
+  const maxCapacity = clampBoxCapacity(box.max_capacity, 150);
   return {
     id: Number(box.id),
     name: box.name,
     location: box.location,
-    maxCapacity: Number(box.max_capacity),
+    maxCapacity,
+    boxType: normalizeBoxType(box.box_type, maxCapacity),
     colorTag: box.color_tag,
     notes: box.notes ?? undefined,
     updatedAt:
       box.updated_at instanceof Date
         ? box.updated_at.toISOString()
         : String(box.updated_at || fallbackTimestamp),
+  };
+}
+
+function mapFirestoreBoxDoc(box: Record<string, any>, fallbackTimestamp: string) {
+  const maxCapacity = clampBoxCapacity(box.maxCapacity ?? box.max_capacity, 150);
+  return {
+    id: Number(box.id),
+    name: String(box.name || `Box #${box.id}`),
+    location: String(box.location || 'Storage Shelf'),
+    maxCapacity,
+    boxType: normalizeBoxType(box.boxType ?? box.box_type, maxCapacity),
+    colorTag: String(box.colorTag || box.color_tag || '#6366f1'),
+    notes: box.notes ?? undefined,
+    updatedAt: box.updatedAt || box.updated_at || fallbackTimestamp,
+  };
+}
+
+function normalizeServerBoxPayload(raw: Record<string, any>, boxId: number) {
+  const maxCapacity = clampBoxCapacity(raw.maxCapacity ?? raw.max_capacity, 150);
+  const boxType = normalizeBoxType(raw.boxType ?? raw.box_type, maxCapacity);
+  return {
+    id: boxId,
+    name: String(raw.name || `Box ${boxId}`),
+    location: String(raw.location || 'Storage Shelf'),
+    maxCapacity,
+    boxType,
+    colorTag: String(raw.colorTag || raw.color_tag || '#3B82F6'),
+    notes: raw.notes ?? null,
   };
 }
 
@@ -252,7 +283,7 @@ collectionRouter.get('/api/collection', async (req, res) => {
     try {
       const [comics, boxes, seriesTotals, creatorTypesResult, timeRes] = await Promise.all([
         pool!.query('SELECT * FROM comic_books ORDER BY created_at DESC, title ASC'),
-        pool!.query('SELECT id, name, location, max_capacity, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id'),
+        pool!.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id'),
         pool!.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'),
         pool!.query(PG_CREATOR_TYPES_SQL),
         pool!.query('SELECT NOW() AS server_time'),
@@ -296,15 +327,7 @@ collectionRouter.get('/api/collection', async (req, res) => {
     const boxes = boxesSnap.docs
       .map((d) => d.data())
       .filter((box: any) => Number(box.id) > 0)
-      .map((box: any) => ({
-        id: Number(box.id),
-        name: String(box.name),
-        location: String(box.location),
-        maxCapacity: Number(box.maxCapacity || box.max_capacity || 150),
-        colorTag: String(box.colorTag || box.color_tag || '#6366f1'),
-        notes: box.notes ?? undefined,
-        updatedAt: box.updatedAt || box.updated_at || serverTimestamp,
-      }))
+      .map((box: any) => mapFirestoreBoxDoc(box, serverTimestamp))
       .sort((a, b) => a.id - b.id);
 
     const seriesTotals = seriesTotalsSnap.docs.map((d) => {
@@ -595,18 +618,19 @@ collectionRouter.put('/api/boxes/:id', async (req, res) => {
     return res.status(400).json({ error: 'Box ID must match the request path.' });
   }
 
+  const boxPayload = normalizeServerBoxPayload(req.body || {}, boxId);
+
   if (!isFirestoreConfigured()) {
     if (!ensurePostgresPool(res)) return;
     try {
-      const box = req.body;
       await pool!.query(
-        `INSERT INTO storage_boxes (id, name, location, max_capacity, color_tag, notes)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO storage_boxes (id, name, location, max_capacity, box_type, color_tag, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, location = EXCLUDED.location,
-         max_capacity = EXCLUDED.max_capacity, color_tag = EXCLUDED.color_tag, notes = EXCLUDED.notes, updated_at = NOW()`,
-        [box.id, box.name, box.location, box.maxCapacity, box.colorTag, box.notes ?? null]
+         max_capacity = EXCLUDED.max_capacity, box_type = EXCLUDED.box_type, color_tag = EXCLUDED.color_tag, notes = EXCLUDED.notes, updated_at = NOW()`,
+        [boxPayload.id, boxPayload.name, boxPayload.location, boxPayload.maxCapacity, boxPayload.boxType, boxPayload.colorTag, boxPayload.notes]
       );
-      await clearDeletionTombstones(pool!, 'box', [box.id]);
+      await clearDeletionTombstones(pool!, 'box', [boxPayload.id]);
       return res.sendStatus(204);
     } catch (error) {
       const detail = databaseErrorMessage(error);
@@ -624,7 +648,8 @@ collectionRouter.put('/api/boxes/:id', async (req, res) => {
 
     const payload = {
       ...req.body,
-      id: boxId,
+      ...boxPayload,
+      notes: boxPayload.notes ?? undefined,
       updatedAt: new Date().toISOString(),
     };
 
@@ -654,13 +679,14 @@ collectionRouter.put('/api/boxes', async (req, res) => {
     const client = await pool!.connect();
     try {
       await client.query('BEGIN');
-      for (const box of req.body.boxes) {
+      for (const rawBox of req.body.boxes) {
+        const box = normalizeServerBoxPayload(rawBox, Number(rawBox.id));
         await client.query(
-          `INSERT INTO storage_boxes (id, name, location, max_capacity, color_tag, notes)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO storage_boxes (id, name, location, max_capacity, box_type, color_tag, notes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, location = EXCLUDED.location,
-           max_capacity = EXCLUDED.max_capacity, color_tag = EXCLUDED.color_tag, notes = EXCLUDED.notes, updated_at = NOW()`,
-          [box.id, box.name, box.location, box.maxCapacity, box.colorTag, box.notes ?? null]
+           max_capacity = EXCLUDED.max_capacity, box_type = EXCLUDED.box_type, color_tag = EXCLUDED.color_tag, notes = EXCLUDED.notes, updated_at = NOW()`,
+          [box.id, box.name, box.location, box.maxCapacity, box.boxType, box.colorTag, box.notes]
         );
       }
       const ids = req.body.boxes.map((box: { id: number }) => box.id);
@@ -702,10 +728,11 @@ collectionRouter.put('/api/boxes', async (req, res) => {
     const existingSnap = await userRef.collection('storage_boxes').get();
     const batch = db.batch();
 
-    for (const box of req.body.boxes) {
-      const boxRef = userRef.collection('storage_boxes').doc(String(box.id));
-      const tombRef = userRef.collection('deleted_records').doc(`box_${box.id}`);
-      batch.set(boxRef, { ...box, updatedAt: nowIso }, { merge: true });
+    for (const rawBox of req.body.boxes) {
+      const normalized = normalizeServerBoxPayload(rawBox, Number(rawBox.id));
+      const boxRef = userRef.collection('storage_boxes').doc(String(normalized.id));
+      const tombRef = userRef.collection('deleted_records').doc(`box_${normalized.id}`);
+      batch.set(boxRef, { ...rawBox, ...normalized, notes: normalized.notes ?? undefined, updatedAt: nowIso }, { merge: true });
       batch.delete(tombRef);
     }
 
@@ -833,26 +860,28 @@ collectionRouter.post('/api/sync', async (req, res) => {
           if (!Number.isInteger(boxId) || boxId <= 0) continue;
 
           if (mut.operation === 'UPSERT' && mut.payload) {
-            const box = mut.payload;
+            const box = normalizeServerBoxPayload(mut.payload, boxId);
             const serverBoxMs = boxUpdatedAtMap.get(boxId) ?? 0;
             if (!validBoxIds.has(boxId) || clientUpdatedMs >= serverBoxMs) {
               await client.query(
-                `INSERT INTO storage_boxes (id, name, location, max_capacity, color_tag, notes, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, NOW())
+                `INSERT INTO storage_boxes (id, name, location, max_capacity, box_type, color_tag, notes, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
                  ON CONFLICT (id) DO UPDATE SET
                    name = EXCLUDED.name,
                    location = EXCLUDED.location,
                    max_capacity = EXCLUDED.max_capacity,
+                   box_type = EXCLUDED.box_type,
                    color_tag = EXCLUDED.color_tag,
                    notes = EXCLUDED.notes,
                    updated_at = NOW()`,
                 [
-                  boxId,
-                  String(box.name || `Box ${boxId}`),
-                  String(box.location || 'Storage Shelf'),
-                  Math.min(150, Math.max(10, Number(box.maxCapacity) || 150)),
-                  String(box.colorTag || '#3B82F6'),
-                  box.notes ?? null,
+                  box.id,
+                  box.name,
+                  box.location,
+                  box.maxCapacity,
+                  box.boxType,
+                  box.colorTag,
+                  box.notes,
                 ]
               );
               await clearDeletionTombstones(client, 'box', [boxId]);
@@ -1006,7 +1035,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
 
       if (!lastSyncDate) {
         const comicsRes = await client.query('SELECT * FROM comic_books ORDER BY created_at DESC, title ASC');
-        const boxesRes = await client.query('SELECT id, name, location, max_capacity, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id');
+        const boxesRes = await client.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id');
         const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC');
 
         await client.query('COMMIT');
@@ -1025,7 +1054,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
       } else {
         const lastSyncIso = lastSyncDate.toISOString();
         const comicsRes = await client.query('SELECT * FROM comic_books WHERE updated_at >= $1 ORDER BY created_at DESC, title ASC', [lastSyncIso]);
-        const boxesRes = await client.query('SELECT id, name, location, max_capacity, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 AND updated_at >= $1 ORDER BY id', [lastSyncIso]);
+        const boxesRes = await client.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 AND updated_at >= $1 ORDER BY id', [lastSyncIso]);
         const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals WHERE updated_at >= $1 ORDER BY series_name ASC', [lastSyncIso]);
         const deletedRes = await client.query('SELECT entity_type, entity_id FROM deleted_records WHERE deleted_at >= $1', [lastSyncIso]);
 
@@ -1102,8 +1131,13 @@ collectionRouter.post('/api/sync', async (req, res) => {
         const tombRef = userRef.collection('deleted_records').doc(`box_${boxId}`);
 
         if (mut.operation === 'UPSERT' && mut.payload) {
+          const normalized = normalizeServerBoxPayload(mut.payload, Number(boxId));
           const batch = db.batch();
-          batch.set(boxRef, { ...mut.payload, id: Number(boxId), updatedAt: nowIso }, { merge: true });
+          batch.set(
+            boxRef,
+            { ...mut.payload, ...normalized, notes: normalized.notes ?? undefined, updatedAt: nowIso },
+            { merge: true }
+          );
           batch.delete(tombRef);
           await batch.commit();
           pushedCount++;
@@ -1241,15 +1275,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
     let pulledBoxes = allBoxesSnap.docs
       .map((d) => d.data())
       .filter((b: any) => Number(b.id) > 0)
-      .map((box: any) => ({
-        id: Number(box.id),
-        name: String(box.name),
-        location: String(box.location),
-        maxCapacity: Number(box.maxCapacity || box.max_capacity || 150),
-        colorTag: String(box.colorTag || box.color_tag || '#6366f1'),
-        notes: box.notes ?? undefined,
-        updatedAt: box.updatedAt || box.updated_at || serverTimestamp,
-      }));
+      .map((box: any) => mapFirestoreBoxDoc(box, serverTimestamp));
 
     if (!isFullSync) {
       pulledBoxes = pulledBoxes.filter((b) => new Date(b.updatedAt).getTime() >= lastSyncMs);

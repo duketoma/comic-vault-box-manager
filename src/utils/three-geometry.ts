@@ -6,7 +6,8 @@
  */
 
 import * as THREE from 'three';
-import { ComicBook, StorageBox } from '../types';
+import { ComicBook, StorageBox, StorageBoxType } from '../types';
+import { getStorageBoxPreset } from './boxUtils';
 import { createComicFaceMaterials } from './three-textures';
 import { createCorrugatedCardboardTexture } from './three-room';
 
@@ -71,7 +72,9 @@ export function normalizeThickness(thickness: number | undefined): number {
 }
 
 /**
- * Calculate inner dimensions of a storage box based on capacity
+ * Calculate inner dimensions of a storage box based on capacity.
+ * Linear up to 320 units (Short Box ~9.5, Long Box ~18.5), then softly compressed
+ * up to MAX_VISUAL_DEPTH so extreme custom containers (up to 2,000u) stay navigable.
  */
 export function calculateBoxInnerDimensions(boxCapacityUnits: number): {
   width: number;
@@ -82,7 +85,14 @@ export function calculateBoxInnerDimensions(boxCapacityUnits: number): {
   const width = COMIC_DIMENSIONS.WIDTH + BOX_DIMENSIONS.PADDING * 2;
   // Box height slightly lower than comic tops so bags/boards peek out
   const height = COMIC_DIMENSIONS.HEIGHT * 0.88;
-  const depth = Math.max(capacity * COMIC_DIMENSIONS.UNIT_THICKNESS + BOX_DIMENSIONS.PADDING * 2, 4.0);
+  const linearDepth = capacity * COMIC_DIMENSIONS.UNIT_THICKNESS + BOX_DIMENSIONS.PADDING * 2;
+  const linearCap = 320 * COMIC_DIMENSIONS.UNIT_THICKNESS + BOX_DIMENSIONS.PADDING * 2;
+  const maxVisualDepth = 24.0;
+  const rawDepth =
+    capacity <= 320
+      ? linearDepth
+      : linearCap + (maxVisualDepth - linearCap) * (1 - Math.exp(-(capacity - 320) / 500));
+  const depth = Math.max(rawDepth, 4.0);
 
   return { width, depth, height };
 }
@@ -99,9 +109,14 @@ export function createComicGeometry(thickness: number): THREE.BoxGeometry {
 }
 
 /**
- * Create a front box label texture with box name and capacity
+ * Create a front box label texture with box name, type, and capacity
  */
-function createBoxLabelTexture(boxName: string, boxId: number, capacity: number): THREE.CanvasTexture {
+function createBoxLabelTexture(
+  boxName: string,
+  boxId: number,
+  capacity: number,
+  boxType?: StorageBoxType
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
@@ -136,10 +151,11 @@ function createBoxLabelTexture(boxName: string, boxId: number, capacity: number)
     }
     ctx.fillText(displayName, 256, 130);
 
-    // Capacity subtitle
+    // Capacity & type subtitle
+    const preset = getStorageBoxPreset(boxType, capacity);
     ctx.fillStyle = '#64748b';
-    ctx.font = '24px system-ui, sans-serif';
-    ctx.fillText(`CAPACITY: ${capacity} COMICS`, 256, 185);
+    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillText(`${preset.shortLabel.toUpperCase()} • ${capacity} UNITS`, 256, 185);
 
     // Decorative barcode
     ctx.fillStyle = '#94a3b8';
@@ -220,7 +236,7 @@ export function buildStorageBoxMesh(
   const labelWidth = Math.min(iw * 0.75, 2.0);
   const labelHeight = labelWidth * 0.5;
   const labelGeo = new THREE.PlaneGeometry(labelWidth, labelHeight);
-  const labelTexture = createBoxLabelTexture(box.name, box.id, box.maxCapacity);
+  const labelTexture = createBoxLabelTexture(box.name, box.id, box.maxCapacity, box.boxType);
   const labelMat = new THREE.MeshStandardMaterial({
     map: labelTexture,
     roughness: 0.6,
@@ -288,6 +304,26 @@ export function createBoxStack(
   const comicGeometries: ComicGeometry[] = [];
   let totalThickness = 0;
 
+  // Precompute raw thicknesses to detect if a soft-clamped mega-container (>320u) needs Z compression
+  const rawThicknesses: number[] = [];
+  let totalRawDepth = 0;
+  for (let i = 0; i < comics.length; i++) {
+    const thicknessMultiplier = normalizeThickness(comics[i].sizeThickness);
+    totalThickness += thicknessMultiplier;
+    const rawT = Math.max(
+      thicknessMultiplier * COMIC_DIMENSIONS.UNIT_THICKNESS,
+      COMIC_DIMENSIONS.MIN_THICKNESS
+    );
+    rawThicknesses.push(rawT);
+    totalRawDepth += rawT + 0.004;
+  }
+
+  const usableDepth = Math.max(1.0, innerDimensions.depth - BOX_DIMENSIONS.PADDING * 2);
+  const zCompressionScale =
+    (box.maxCapacity || 150) > 320 && totalRawDepth > usableDepth
+      ? usableDepth / totalRawDepth
+      : 1.0;
+
   // Comic Y-position: comics stand on the bottom floor of the box
   const floorY = -innerDimensions.height / 2;
   const comicCenterY = floorY + COMIC_DIMENSIONS.HEIGHT / 2;
@@ -297,13 +333,7 @@ export function createBoxStack(
 
   for (let i = 0; i < comics.length; i++) {
     const comic = comics[i];
-    const thicknessMultiplier = normalizeThickness(comic.sizeThickness);
-    totalThickness += thicknessMultiplier;
-
-    const thickness = Math.max(
-      thicknessMultiplier * COMIC_DIMENSIONS.UNIT_THICKNESS,
-      COMIC_DIMENSIONS.MIN_THICKNESS
-    );
+    const thickness = Math.max(rawThicknesses[i] * zCompressionScale, 0.015);
 
     // Comic center Z is offset backward by half its thickness
     const comicZ = currentFrontZ - thickness / 2;
@@ -330,7 +360,7 @@ export function createBoxStack(
     comicGeometries.push(comicGeo);
 
     // Move next comic position backward, plus a tiny separation gap
-    currentFrontZ -= (thickness + 0.004);
+    currentFrontZ -= (thickness + 0.004 * zCompressionScale);
   }
 
   const isOverCapacity = totalThickness > box.maxCapacity;
@@ -591,9 +621,10 @@ export function stepShortboxFlipParting(
  */
 export function calculateCameraPosition(stack: BoxStack): THREE.Vector3 {
   const { innerDimensions } = stack;
+  const extraDepth = Math.max(0, innerDimensions.depth - 9.5);
 
-  const cameraX = innerDimensions.width * 1.6;
-  const cameraY = innerDimensions.height * 1.6;
+  const cameraX = innerDimensions.width * 1.6 + extraDepth * 0.35;
+  const cameraY = innerDimensions.height * 1.6 + extraDepth * 0.25;
   const cameraZ = innerDimensions.depth / 2 + 5.5;
 
   return new THREE.Vector3(cameraX, cameraY, cameraZ);

@@ -45,7 +45,12 @@ import {
   saveComic,
   saveComicsBatch,
 } from './services/postgresService';
-import { sortBoxes } from './utils/boxUtils';
+import {
+  sortBoxes,
+  clampBoxCapacity,
+  normalizeBoxType,
+  getStorageBoxPreset,
+} from './utils/boxUtils';
 import { getSeriesOverviewSummary } from './utils/seriesUtils';
 import { useAuth } from './context/AuthContext';
 import { evaluateCollectionActionBurst } from './utils/actionStampUtils';
@@ -623,7 +628,7 @@ export default function App() {
   };
 
   const handleUpdateBoxCapacity = (boxId: number, newCapacity: number) => {
-    const clampedCapacity = Math.min(150, Math.max(10, newCapacity));
+    const clampedCapacity = clampBoxCapacity(newCapacity, 150);
     const existing = boxes.find((b) => b.id === boxId);
     const nowIso = new Date().toISOString();
     setBoxes((prev) =>
@@ -641,13 +646,17 @@ export default function App() {
   const handleAddBox = (newBoxData?: Partial<StorageBox>) => {
     const nextId = boxes.length > 0 ? Math.max(...boxes.map((b) => b.id)) + 1 : 1;
     const nowIso = new Date().toISOString();
+    const resolvedType = normalizeBoxType(newBoxData?.boxType, newBoxData?.maxCapacity);
+    const preset = getStorageBoxPreset(resolvedType, newBoxData?.maxCapacity);
+    const resolvedCapacity = clampBoxCapacity(newBoxData?.maxCapacity, preset.defaultCapacity);
     const newBox: StorageBox = {
       id: nextId,
-      name: newBoxData?.name || `Box ${nextId.toString().padStart(2, '0')} - New Short Box`,
+      name: newBoxData?.name || `Box ${nextId.toString().padStart(2, '0')} - New ${preset.label}`,
       location: newBoxData?.location || 'Storage Shelf',
-      maxCapacity: Math.min(150, Math.max(10, newBoxData?.maxCapacity || 150)),
+      maxCapacity: resolvedCapacity,
+      boxType: resolvedType,
       colorTag: newBoxData?.colorTag || '#3B82F6',
-      notes: newBoxData?.notes || 'Custom added storage box',
+      notes: newBoxData?.notes || 'Custom added storage container',
       updatedAt: nowIso,
     };
     setBoxes((prev) => sortBoxes([...prev, newBox]));
@@ -659,9 +668,12 @@ export default function App() {
 
   const handleUpdateBox = (updatedBox: StorageBox) => {
     const nowIso = new Date().toISOString();
+    const resolvedCapacity = clampBoxCapacity(updatedBox.maxCapacity, 150);
+    const resolvedType = normalizeBoxType(updatedBox.boxType, resolvedCapacity);
     const clampedBox: StorageBox = {
       ...updatedBox,
-      maxCapacity: Math.min(150, Math.max(10, updatedBox.maxCapacity || 150)),
+      maxCapacity: resolvedCapacity,
+      boxType: resolvedType,
       updatedAt: nowIso,
     };
     setBoxes((prev) => sortBoxes(prev.map((b) => (b.id === updatedBox.id ? clampedBox : b))));

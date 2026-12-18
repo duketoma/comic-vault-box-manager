@@ -1,4 +1,54 @@
-import { StorageBox, ComicBook } from '../types';
+import {
+  StorageBox,
+  StorageBoxPreset,
+  StorageBoxType,
+  STORAGE_BOX_PRESETS,
+  MIN_BOX_CAPACITY,
+  MAX_BOX_CAPACITY,
+  ComicBook,
+} from '../types';
+
+const VALID_BOX_TYPES = new Set<StorageBoxType>(STORAGE_BOX_PRESETS.map((p) => p.type));
+
+/**
+ * Clamps a storage box capacity value to the supported range [1, 2000].
+ * Falls back to `fallback` (default 150) if input is missing or non-finite.
+ */
+export function clampBoxCapacity(value: unknown, fallback = 150): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) {
+    return Math.min(MAX_BOX_CAPACITY, Math.max(MIN_BOX_CAPACITY, fallback));
+  }
+  return Math.min(MAX_BOX_CAPACITY, Math.max(MIN_BOX_CAPACITY, Math.round(num)));
+}
+
+/**
+ * Resolves a valid StorageBoxType, inferring an appropriate preset from capacity
+ * when migrating legacy records that lack an explicit `boxType`.
+ */
+export function normalizeBoxType(boxType: unknown, maxCapacity?: number): StorageBoxType {
+  if (typeof boxType === 'string' && VALID_BOX_TYPES.has(boxType as StorageBoxType)) {
+    return boxType as StorageBoxType;
+  }
+  const cap = Number(maxCapacity);
+  if (Number.isFinite(cap) && cap > 0) {
+    if (cap <= 50) return 'graded_box';
+    if (cap <= 115) return 'magazine_box';
+    if (cap <= 185) return 'short_box';
+    if (cap >= 265 && cap <= 350) return 'long_box';
+    if (cap > 350) return 'custom';
+    return 'bookshelf';
+  }
+  return 'short_box';
+}
+
+/**
+ * Returns the StorageBoxPreset metadata matching a box's type (or inferred type).
+ */
+export function getStorageBoxPreset(boxType?: unknown, maxCapacity?: number): StorageBoxPreset {
+  const resolvedType = normalizeBoxType(boxType, maxCapacity);
+  return STORAGE_BOX_PRESETS.find((p) => p.type === resolvedType) || STORAGE_BOX_PRESETS[0];
+}
 
 /**
  * Determines whether a comic book has a true pending proposed box move.

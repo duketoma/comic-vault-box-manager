@@ -251,6 +251,9 @@ export function parseCSV(text: string): string[][] {
 
 export async function initDatabase(db: Pool) {
   await db.query(POSTGRES_INIT_SCHEMA_SQL);
+  await db.query(
+    `ALTER TABLE storage_boxes ADD COLUMN IF NOT EXISTS box_type TEXT NOT NULL DEFAULT 'short_box'`
+  );
 
   // Purge any legacy sample comics (c-001 through c-014) that may have been persisted from initialData
   try {

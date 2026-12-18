@@ -1,7 +1,20 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { ComicBook, StorageBox } from '../types';
+import {
+  ComicBook,
+  StorageBox,
+  StorageBoxType,
+  STORAGE_BOX_PRESETS,
+  MIN_BOX_CAPACITY,
+  MAX_BOX_CAPACITY,
+} from '../types';
 import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
-import { sortBoxes, isTrueProposedMove } from '../utils/boxUtils';
+import {
+  sortBoxes,
+  isTrueProposedMove,
+  clampBoxCapacity,
+  normalizeBoxType,
+  getStorageBoxPreset,
+} from '../utils/boxUtils';
 import { sortComicsByBoxOrder } from '../utils/comicSortUtils';
 import { fetchBoxComics } from '../services/postgresService';
 import { 
@@ -67,8 +80,9 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
   const [draggedComicId, setDraggedComicId] = useState<string | null>(null);
   const [targetBulkBoxId, setTargetBulkBoxId] = useState<number>(boxes[0]?.id || 1);
   
-  // Wishlist Projection Mode Toggle
+  // Wishlist Projection Mode Toggle & Expansion Box Type Preset
   const [includeWishlistInStats, setIncludeWishlistInStats] = useState<boolean>(false);
+  const [expansionBoxType, setExpansionBoxType] = useState<StorageBoxType>('short_box');
 
   // 3D Visualizer Modal State
   const [is3DViewerOpen, setIs3DViewerOpen] = useState<boolean>(false);
@@ -83,14 +97,12 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
   const [isBoxModalOpen, setIsBoxModalOpen] = useState<boolean>(false);
   const [editingBox, setEditingBox] = useState<StorageBox | null>(null);
   const [modalBoxName, setModalBoxName] = useState<string>('');
+  const [modalBoxNameTouched, setModalBoxNameTouched] = useState<boolean>(false);
   const [modalBoxLocation, setModalBoxLocation] = useState<string>('');
+  const [modalBoxType, setModalBoxType] = useState<StorageBoxType>('short_box');
   const [modalBoxCapacity, setModalBoxCapacity] = useState<number>(150);
   const [modalBoxColor, setModalBoxColor] = useState<string>('#3B82F6');
   const [modalBoxNotes, setModalBoxNotes] = useState<string>('');
-
-  // Capacity Quick Edit inside Inspector panel
-  const [editingCapacityBoxId, setEditingCapacityBoxId] = useState<number | null>(null);
-  const [tempCapacity, setTempCapacity] = useState<number>(150);
 
   // Collection vs Wishlist Partitioning
   const inCollectionComics = useMemo(() => {
@@ -131,7 +143,12 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
 
     // Any wishlisted comics that cannot fit into comfortable headroom require new expansion boxes
     const unaccommodatedWishThickness = Math.max(0, wishThickness - availableComfortableHeadroom);
-    const additionalBoxesNeeded = Math.ceil(unaccommodatedWishThickness / comfortableBoxCapacity);
+    const expansionPreset = getStorageBoxPreset(expansionBoxType);
+    const expansionComfortableCapacity = Math.max(
+      1,
+      Math.round(expansionPreset.defaultCapacity * COMFORTABLE_RATIO)
+    );
+    const additionalBoxesNeeded = Math.ceil(unaccommodatedWishThickness / expansionComfortableCapacity);
     const totalBoxesRequired = boxes.length + additionalBoxesNeeded;
 
     return {
@@ -144,10 +161,12 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
       currentTotalCapacity,
       avgMaxCapacity: Math.round(avgMaxCapacity),
       comfortableBoxCapacity,
+      expansionPreset,
+      expansionComfortableCapacity,
       totalBoxesRequired,
       additionalBoxesNeeded,
     };
-  }, [inCollectionComics, wishlistComics, boxes]);
+  }, [inCollectionComics, wishlistComics, boxes, expansionBoxType]);
 
   // Active Comic List based on Wishlist Toggle
   const activeStatsComics = useMemo(() => {
@@ -166,7 +185,8 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
       );
       const currentUsedThickness = currentComics.reduce((sum, c) => sum + (c.sizeThickness || 1.0), 0);
       const currentCount = currentComics.length;
-      const currentPercent = box.id === 0 ? Math.min(100, (currentUsedThickness / 150) * 100) : (currentUsedThickness / box.maxCapacity) * 100;
+      const safeMaxCapacity = Math.max(1, box.maxCapacity || 150);
+      const currentPercent = box.id === 0 ? Math.min(100, (currentUsedThickness / 150) * 100) : (currentUsedThickness / safeMaxCapacity) * 100;
 
       // Proposed Comics (uses proposedBoxId if set, otherwise currentBoxId)
       const proposedComics = sortComicsByBoxOrder(
@@ -178,7 +198,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
       );
       const proposedUsedThickness = proposedComics.reduce((sum, c) => sum + (c.sizeThickness || 1.0), 0);
       const proposedCount = proposedComics.length;
-      const proposedPercent = box.id === 0 ? Math.min(100, (proposedUsedThickness / 150) * 100) : (proposedUsedThickness / box.maxCapacity) * 100;
+      const proposedPercent = box.id === 0 ? Math.min(100, (proposedUsedThickness / 150) * 100) : (proposedUsedThickness / safeMaxCapacity) * 100;
 
       return {
         box,
@@ -204,11 +224,13 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
   // Modal Handlers
   const handleOpenAddBoxModal = () => {
     const nextId = boxes.length > 0 ? Math.max(...boxes.map((b) => b.id)) + 1 : 1;
-    const defaultCap = projectionMetrics.avgMaxCapacity || 140;
+    const defaultPreset = getStorageBoxPreset('short_box');
     setEditingBox(null);
-    setModalBoxName(`Box ${nextId.toString().padStart(2, '0')} - New Short Box`);
+    setModalBoxType(defaultPreset.type);
+    setModalBoxName(`Box ${nextId.toString().padStart(2, '0')} - New ${defaultPreset.label}`);
+    setModalBoxNameTouched(false);
     setModalBoxLocation('Storage Rack');
-    setModalBoxCapacity(defaultCap);
+    setModalBoxCapacity(defaultPreset.defaultCapacity);
     setModalBoxColor(PRESET_COLORS[(nextId - 1) % PRESET_COLORS.length]);
     setModalBoxNotes('');
     setIsBoxModalOpen(true);
@@ -219,13 +241,29 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
       alert('Box 0 is the system staging area for unallocated comics.');
       return;
     }
+    const resolvedCap = clampBoxCapacity(box.maxCapacity, 150);
+    const resolvedType = normalizeBoxType(box.boxType, resolvedCap);
     setEditingBox(box);
+    setModalBoxType(resolvedType);
     setModalBoxName(box.name);
+    setModalBoxNameTouched(true);
     setModalBoxLocation(box.location);
-    setModalBoxCapacity(Math.min(150, box.maxCapacity));
+    setModalBoxCapacity(resolvedCap);
     setModalBoxColor(box.colorTag || '#3B82F6');
     setModalBoxNotes(box.notes || '');
     setIsBoxModalOpen(true);
+  };
+
+  const handleSelectModalBoxType = (nextType: StorageBoxType) => {
+    const preset = getStorageBoxPreset(nextType);
+    setModalBoxType(nextType);
+    if (nextType !== 'custom') {
+      setModalBoxCapacity(preset.defaultCapacity);
+    }
+    if (!editingBox && !modalBoxNameTouched) {
+      const nextId = boxes.length > 0 ? Math.max(...boxes.map((b) => b.id)) + 1 : 1;
+      setModalBoxName(`Box ${nextId.toString().padStart(2, '0')} - New ${preset.label}`);
+    }
   };
 
   const handleBulkMoveBoxZeroToTarget = () => {
@@ -248,7 +286,8 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
 
   const handleSaveBoxModal = (e: React.FormEvent) => {
     e.preventDefault();
-    const clampedCap = Math.min(150, Math.max(10, modalBoxCapacity));
+    const fallbackCap = getStorageBoxPreset(modalBoxType).defaultCapacity;
+    const clampedCap = clampBoxCapacity(modalBoxCapacity, fallbackCap);
 
     if (editingBox) {
       if (onUpdateBox) {
@@ -257,6 +296,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
           name: modalBoxName.trim(),
           location: modalBoxLocation.trim(),
           maxCapacity: clampedCap,
+          boxType: modalBoxType,
           colorTag: modalBoxColor,
           notes: modalBoxNotes.trim(),
         });
@@ -269,6 +309,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
           name: modalBoxName.trim(),
           location: modalBoxLocation.trim(),
           maxCapacity: clampedCap,
+          boxType: modalBoxType,
           colorTag: modalBoxColor,
           notes: modalBoxNotes.trim(),
         });
@@ -301,15 +342,17 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
   const handleAutoAddRequiredWishlistBoxes = () => {
     if (!onAddBox) return;
     const needed = projectionMetrics.additionalBoxesNeeded;
-    const defaultCap = projectionMetrics.avgMaxCapacity || 140;
+    const preset = projectionMetrics.expansionPreset;
+    const maxCurrentId = boxes.length > 0 ? Math.max(...boxes.map((b) => b.id)) : 0;
     for (let i = 0; i < needed; i++) {
-      const nextId = boxes.length + 1 + i;
+      const nextId = maxCurrentId + 1 + i;
       onAddBox({
-        name: `Box ${nextId.toString().padStart(2, '0')} - Wishlist Expansion Box`,
+        name: `Box ${nextId.toString().padStart(2, '0')} - Wishlist ${preset.shortLabel}`,
         location: 'Storage Rack',
-        maxCapacity: defaultCap,
+        maxCapacity: preset.defaultCapacity,
+        boxType: preset.type,
         colorTag: PRESET_COLORS[(nextId - 1) % PRESET_COLORS.length],
-        notes: 'Auto-added for wishlist capacity projection',
+        notes: `Auto-added ${preset.label} for wishlist capacity projection`,
       });
     }
   };
@@ -473,7 +516,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
-              Configure storage boxes (max 150 issue capacity per box). Drag and drop comics to relocate, or analyze physical collection space vs. wishlist acquisition capacity.
+              Configure storage containers of any size (Short Boxes, Long Boxes, Graded Cases, Shelves, or Custom 1–{MAX_BOX_CAPACITY} units). Drag and drop comics to relocate, or analyze collection space vs. wishlist capacity.
             </p>
           </div>
 
@@ -526,20 +569,43 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                   Storage & Wishlist Projection Summary
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Calculated based on comfortable ~{projectionMetrics.comfortableBoxCapacity} issue capacity per box (~82% of max to prevent overstuffing)
+                  Existing boxes averaged at ~{projectionMetrics.comfortableBoxCapacity} comfortable units (~82% fill); new expansion estimated per{' '}
+                  <strong>{projectionMetrics.expansionPreset.label}</strong> (~{projectionMetrics.expansionComfortableCapacity} units).
                 </p>
               </div>
             </div>
 
-            {projectionMetrics.additionalBoxesNeeded > 0 && onAddBox && (
-              <button
-                onClick={handleAutoAddRequiredWishlistBoxes}
-                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <label htmlFor="expansion-box-preset" className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                Expand with:
+              </label>
+              <select
+                id="expansion-box-preset"
+                aria-label="Expansion container preset"
+                value={expansionBoxType}
+                onChange={(e) => setExpansionBoxType(e.target.value as StorageBoxType)}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add {projectionMetrics.additionalBoxesNeeded} Required Box{projectionMetrics.additionalBoxesNeeded > 1 ? 'es' : ''}</span>
-              </button>
-            )}
+                {STORAGE_BOX_PRESETS.filter((p) => p.type !== 'custom').map((preset) => (
+                  <option key={preset.type} value={preset.type}>
+                    {preset.label} ({preset.defaultCapacity}u)
+                  </option>
+                ))}
+              </select>
+
+              {projectionMetrics.additionalBoxesNeeded > 0 && onAddBox && (
+                <button
+                  onClick={handleAutoAddRequiredWishlistBoxes}
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>
+                    Add {projectionMetrics.additionalBoxesNeeded} Required {projectionMetrics.expansionPreset.shortLabel}
+                    {projectionMetrics.additionalBoxesNeeded > 1 ? 'es' : ''}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -603,7 +669,12 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>
-                  <strong>Storage Capacity Alert:</strong> Acquiring all {projectionMetrics.wishCount} wishlisted comics will require <strong>+{projectionMetrics.additionalBoxesNeeded} additional short box{projectionMetrics.additionalBoxesNeeded > 1 ? 'es' : ''}</strong> (at comfortable ~{projectionMetrics.comfortableBoxCapacity} capacity each).
+                  <strong>Storage Capacity Alert:</strong> Acquiring all {projectionMetrics.wishCount} wishlisted comics will require{' '}
+                  <strong>
+                    +{projectionMetrics.additionalBoxesNeeded} additional {projectionMetrics.expansionPreset.label.toLowerCase()}
+                    {projectionMetrics.additionalBoxesNeeded > 1 ? 'es' : ''}
+                  </strong>{' '}
+                  (at comfortable ~{projectionMetrics.expansionComfortableCapacity} units each).
                 </span>
               </div>
             </div>
@@ -676,6 +747,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
               const hasProposal = Math.abs(currentUsedThickness - proposedUsedThickness) > 0.1;
               const accentColor = box.colorTag || (box.id === 0 ? '#F59E0B' : '#3B82F6');
               const previewComics = currentComics.slice(0, 4);
+              const boxPreset = getStorageBoxPreset(box.boxType, box.maxCapacity);
 
               return (
                 <div
@@ -718,19 +790,24 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
 
                     <div className="flex items-center gap-1 shrink-0">
                       {box.id !== 0 && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenEditBoxModal(box);
-                          }}
-                          className="p-1 hover:bg-white/70 dark:hover:bg-slate-800 rounded text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer transition-colors"
-                          title="Edit Box Settings"
-                        >
-                          <Edit2 className="w-3 h-3" />
-                        </button>
+                        <>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-900/5 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/80">
+                            {boxPreset.shortLabel}
+                          </span>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenEditBoxModal(box);
+                            }}
+                            className="p-1 hover:bg-white/70 dark:hover:bg-slate-800 rounded text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer transition-colors"
+                            title="Edit Box Settings"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                        </>
                       )}
                       <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">
-                        {box.maxCapacity}u
+                        {box.id === 0 ? 'Staging' : `${box.maxCapacity}u`}
                       </span>
                     </div>
                   </div>
@@ -767,7 +844,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                       </div>
                     ) : (
                       <div className="h-28 flex items-center justify-center text-xs font-medium text-slate-400 dark:text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                        Empty Shortbox — Drop comics here
+                        Empty {box.id === 0 ? 'Staging Queue' : boxPreset.shortLabel} — Drop comics here
                       </div>
                     )}
                   </div>
@@ -876,9 +953,14 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                     <h3 className="font-extrabold text-slate-900 dark:text-slate-100 text-base truncate">
                       {selectedBoxStat.box.id === 0 ? 'Box #0: Unallocated Staging Queue' : `Box #${selectedBoxStat.box.id}: ${selectedBoxStat.box.name}`}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                       <span className="truncate">{selectedBoxStat.box.location}</span>
+                      {selectedBoxStat.box.id !== 0 && (
+                        <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          {getStorageBoxPreset(selectedBoxStat.box.boxType, selectedBoxStat.box.maxCapacity).label} • {selectedBoxStat.box.maxCapacity}u
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1093,29 +1175,63 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
               <span>{editingBox ? `Edit Box #${editingBox.id}` : 'Add New Storage Box'}</span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Configure box capacity (max 150 equivalent issue size units per short box).
+              Choose a container preset or customize capacity ({MIN_BOX_CAPACITY}–{MAX_BOX_CAPACITY} equivalent issue units).
             </p>
 
             <form onSubmit={handleSaveBoxModal} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Container Type Preset:
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {STORAGE_BOX_PRESETS.map((preset) => {
+                    const isActive = modalBoxType === preset.type;
+                    return (
+                      <button
+                        key={preset.type}
+                        type="button"
+                        onClick={() => handleSelectModalBoxType(preset.type)}
+                        title={preset.description}
+                        className={`px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-slate-900 dark:bg-indigo-600 text-white border-slate-900 dark:border-indigo-500 shadow-xs'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold leading-tight truncate">{preset.label}</div>
+                        <div className={`text-[10px] mt-0.5 ${isActive ? 'text-slate-200 dark:text-indigo-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                          {preset.type === 'custom' ? 'Any size' : `${preset.defaultCapacity} units`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="box-name-input" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Box Name / Title:
                 </label>
                 <input
+                  id="box-name-input"
                   type="text"
                   required
                   value={modalBoxName}
-                  onChange={(e) => setModalBoxName(e.target.value)}
+                  onChange={(e) => {
+                    setModalBoxNameTouched(true);
+                    setModalBoxName(e.target.value);
+                  }}
                   placeholder="e.g. Box 16 - Modern Marvel & Star Wars"
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-slate-800 dark:focus:ring-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor="box-location-input" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Storage Location:
                 </label>
                 <input
+                  id="box-location-input"
                   type="text"
                   required
                   value={modalBoxLocation}
@@ -1127,20 +1243,36 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Max Capacity (Max 150 Units):
+                  <label htmlFor="box-capacity-input" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Max Capacity ({MIN_BOX_CAPACITY}–{MAX_BOX_CAPACITY} Units):
                   </label>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
                     1.0 = 1 Single Issue
                   </span>
                 </div>
                 <input
+                  id="box-capacity-input"
                   type="number"
-                  min="10"
-                  max="150"
+                  min={MIN_BOX_CAPACITY}
+                  max={MAX_BOX_CAPACITY}
                   required
-                  value={modalBoxCapacity}
-                  onChange={(e) => setModalBoxCapacity(Math.min(150, Number(e.target.value)))}
+                  value={modalBoxCapacity || ''}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === '') {
+                      setModalBoxCapacity(0);
+                      return;
+                    }
+                    const parsed = Number(raw);
+                    if (Number.isFinite(parsed)) {
+                      setModalBoxCapacity(Math.min(MAX_BOX_CAPACITY, Math.max(0, Math.round(parsed))));
+                    }
+                  }}
+                  onBlur={() =>
+                    setModalBoxCapacity((prev) =>
+                      clampBoxCapacity(prev, getStorageBoxPreset(modalBoxType).defaultCapacity)
+                    )
+                  }
                   className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-slate-800 dark:focus:ring-indigo-500 font-bold"
                 />
               </div>

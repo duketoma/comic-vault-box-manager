@@ -153,6 +153,12 @@ async function runTests() {
     const box = normalizeBoxForFirestore({ id: -1, name: 'Box -1: Wishlist', location: 'Unassigned', max_capacity: 9999, color_tag: '#f43f5e' }, 'admin-uid-001');
     assert.equal(box.id, -1);
     assert.equal(box.userId, 'admin-uid-001');
+    assert.equal(box.boxType, 'short_box');
+
+    const longBox = normalizeBoxForFirestore({ id: 2, name: 'Box 02 - Long Box', location: 'Closet', max_capacity: 300, box_type: 'long_box', color_tag: '#3B82F6' }, 'user-uid-002');
+    assert.equal(longBox.maxCapacity, 300);
+    assert.equal(longBox.boxType, 'long_box');
+
     assert.equal(isPlaceholderCover('NoImage.webp'), true);
     assert.equal(isFirebaseStorageUrl('https://firebasestorage.googleapis.com/v0/b/test/o/a.webp'), true);
     console.log('✓ Test 4 Passed: Series total deterministic keys and storage box normalization verified.');

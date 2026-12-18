@@ -272,11 +272,40 @@ export interface BatchValuationStatus {
   coverage?: ValuationCoverageStats;
 }
 
+export type StorageBoxType =
+  | 'short_box'
+  | 'long_box'
+  | 'graded_box'
+  | 'magazine_box'
+  | 'bookshelf'
+  | 'custom';
+
+export interface StorageBoxPreset {
+  type: StorageBoxType;
+  label: string;
+  shortLabel: string;
+  defaultCapacity: number;
+  description: string;
+}
+
+export const MIN_BOX_CAPACITY = 1;
+export const MAX_BOX_CAPACITY = 2000;
+
+export const STORAGE_BOX_PRESETS: StorageBoxPreset[] = [
+  { type: 'short_box',    label: 'Short Box',          shortLabel: 'Short Box',    defaultCapacity: 150, description: 'Standard comic short box (~150 issues)' },
+  { type: 'long_box',     label: 'Long Box',           shortLabel: 'Long Box',     defaultCapacity: 300, description: 'Full-length comic long box (~300 issues)' },
+  { type: 'graded_box',   label: 'Graded / Slab Box',  shortLabel: 'Graded Box',   defaultCapacity: 35,  description: 'CGC/CBCS graded slab storage (~35 slabs)' },
+  { type: 'magazine_box', label: 'Magazine Box',       shortLabel: 'Magazine Box', defaultCapacity: 100, description: 'Oversized magazine / treasury box (~100 issues)' },
+  { type: 'bookshelf',    label: 'Bookshelf / Drawer', shortLabel: 'Shelf/Drawer', defaultCapacity: 250, description: 'Bookshelf bay, filing drawer, or cabinet (~250 units)' },
+  { type: 'custom',       label: 'Custom Container',   shortLabel: 'Custom',       defaultCapacity: 150, description: 'Any custom storage size (1–2,000 units)' },
+];
+
 export interface StorageBox {
   id: number;
   name: string;
   location: string;
-  maxCapacity: number; // Total capacity in equivalent issue units (e.g. 150)
+  maxCapacity: number; // Total capacity in equivalent issue units (1–2000, e.g. 150 short box, 300 long box)
+  boxType?: StorageBoxType;
   colorTag: string;
   notes?: string;
   updatedAt?: string;

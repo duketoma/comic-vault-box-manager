@@ -198,7 +198,7 @@ export const VaultCommandPalette: React.FC<VaultCommandPaletteProps> = ({
         id: 'nav-boxes',
         group: 'Quick Actions',
         title: 'Go to Storage Box Manager',
-        subtitle: 'Inspect shortboxes, capacity & 3D Box View',
+        subtitle: 'Inspect storage boxes, capacity & 3D Box View',
         icon: <Boxes className="w-4 h-4 text-amber-400" />,
         onSelect: () => {
           onClose();

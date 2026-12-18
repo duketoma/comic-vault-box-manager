@@ -1,7 +1,14 @@
 import { onRequest } from 'firebase-functions/v2/https';
-import { createApp } from '../../server/createApp';
+import type { Express } from 'express';
 
-const app = createApp();
+let appPromise: Promise<Express> | null = null;
+
+function getApp(): Promise<Express> {
+  if (!appPromise) {
+    appPromise = import('../../server/createApp').then(({ createApp }) => createApp());
+  }
+  return appPromise;
+}
 
 export const api = onRequest(
   {
@@ -11,5 +18,8 @@ export const api = onRequest(
     maxInstances: 10,
     invoker: 'public',
   },
-  app
+  async (req, res) => {
+    const app = await getApp();
+    return app(req, res);
+  }
 );

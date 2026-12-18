@@ -469,10 +469,11 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
       }
     } else {
       // 'room' — wide cinematic shot showcasing the walnut table, lid, shelves, and framed wall Grails
+      const extraDepth = Math.max(0, innerDimensions.depth - 9.5);
       animateCameraTo(
         sceneContext,
-        new THREE.Vector3(8.5, 6.8, innerDimensions.depth / 2 + 12.5),
-        new THREE.Vector3(0, 0.8, -5.5)
+        new THREE.Vector3(8.5 + extraDepth * 0.35, 6.8 + extraDepth * 0.2, innerDimensions.depth / 2 + 12.5),
+        new THREE.Vector3(0, 0.8, -5.5 - extraDepth * 0.25)
       );
     }
   };

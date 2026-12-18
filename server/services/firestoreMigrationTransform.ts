@@ -94,6 +94,7 @@ export interface FirestoreStorageBoxDoc {
   name: string;
   location: string;
   maxCapacity: number;
+  boxType: string;
   colorTag: string;
   notes: string | null;
   updatedAt: string;
@@ -383,13 +384,16 @@ export function normalizeBoxForFirestore(
   nowIso = new Date().toISOString()
 ): FirestoreStorageBoxDoc {
   const id = Number(row.id ?? 0);
+  const maxCapacity = Math.max(1, Number(row.max_capacity ?? row.maxCapacity ?? 150) || 150);
+  const boxType = String(row.box_type ?? row.boxType ?? 'short_box').trim() || 'short_box';
   return {
     id,
     userId,
     boxNumber: id,
     name: String(row.name ?? `Box #${id}`).trim(),
     location: String(row.location ?? 'Unassigned').trim(),
-    maxCapacity: Math.max(1, Number(row.max_capacity ?? row.maxCapacity ?? 150) || 150),
+    maxCapacity,
+    boxType,
     colorTag: String(row.color_tag ?? row.colorTag ?? '#6366f1').trim(),
     notes: row.notes ? String(row.notes) : null,
     updatedAt: toIsoTimestamp(row.updated_at ?? row.updatedAt, nowIso),

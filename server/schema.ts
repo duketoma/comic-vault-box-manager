@@ -10,6 +10,7 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
     name TEXT NOT NULL,
     location TEXT NOT NULL,
     max_capacity NUMERIC(8, 2) NOT NULL CHECK (max_capacity > 0),
+    box_type TEXT NOT NULL DEFAULT 'short_box',
     color_tag TEXT NOT NULL,
     notes TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -238,6 +239,7 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
       `  name TEXT NOT NULL,`,
       `  location TEXT NOT NULL,`,
       `  max_capacity REAL NOT NULL,`,
+      `  box_type TEXT NOT NULL DEFAULT 'short_box',`,
       `  color_tag TEXT,`,
       `  notes TEXT`,
       `);\n`,
@@ -312,7 +314,8 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
     `  id INT PRIMARY KEY,`,
     `  name VARCHAR(255) NOT NULL,`,
     `  location VARCHAR(255) NOT NULL,`,
-    `  max_capacity NUMERIC(6,2) NOT NULL,`,
+    `  max_capacity NUMERIC(8,2) NOT NULL,`,
+    `  box_type VARCHAR(50) NOT NULL DEFAULT 'short_box',`,
     `  color_tag VARCHAR(50),`,
     `  notes TEXT`,
     `);\n`,
@@ -427,12 +430,13 @@ export function generateSqlExportScript({
   if (Array.isArray(boxes)) {
     sql += `-- Insert Storage Boxes\n`;
     boxes.forEach((b: any) => {
-      sql += `INSERT INTO storage_boxes (id, name, location, max_capacity, color_tag, notes) VALUES (`;
+      sql += `INSERT INTO storage_boxes (id, name, location, max_capacity, box_type, color_tag, notes) VALUES (`;
       sql += [
         sqlNumber(b.id, 1),
         sqlStr(b.name),
         sqlStr(b.location),
         sqlNumber(b.maxCapacity, 150),
+        sqlStr(b.boxType, 'short_box'),
         sqlStr(b.colorTag, '#3B82F6'),
         sqlStr(b.notes),
       ].join(', ');
