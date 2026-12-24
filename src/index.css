@@ -1,6 +1,31 @@
 @import "tailwindcss";
 
+@theme {
+  --breakpoint-3xl: 120rem; /* 1920px — Full HD / 4K @ 200% */
+  --breakpoint-4xl: 160rem; /* 2560px — QHD / 4K @ 150% */
+  --breakpoint-5xl: 215rem; /* 3440px — 21:9 Ultrawide / 4K+ */
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --vault-max-width: none;
+}
+
+html[data-layout-width="wide"] {
+  --vault-max-width: 1920px;
+}
+
+html[data-layout-width="classic"] {
+  --vault-max-width: 1280px;
+}
+
+.vault-container {
+  width: 100%;
+  max-width: var(--vault-max-width);
+  margin-left: auto;
+  margin-right: auto;
+}
 
 html, body {
   overflow-x: hidden;

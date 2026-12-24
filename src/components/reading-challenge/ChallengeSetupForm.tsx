@@ -604,8 +604,8 @@ export const ChallengeSetupForm: React.FC<ChallengeSetupFormProps> = ({
             No comics currently match these conditions. Adjust or add criteria above.
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-3 pt-2">
-            {matchingComics.slice(0, 6).map((c, idx) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 pt-2">
+            {matchingComics.slice(0, 12).map((c, idx) => (
               <div
                 key={c.id}
                 className="group relative bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-2xs hover:shadow-sm transition-all"

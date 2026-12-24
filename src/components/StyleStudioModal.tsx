@@ -115,7 +115,7 @@ export const StyleStudioModal: React.FC<StyleStudioModalProps> = ({
       }}
       className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-6 text-slate-900 dark:text-slate-100 flex flex-col max-h-[92vh]">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-4xl 2xl:max-w-5xl 4xl:max-w-6xl rounded-2xl shadow-2xl overflow-hidden my-6 text-slate-900 dark:text-slate-100 flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="px-5 py-4 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -498,6 +498,48 @@ export const StyleStudioModal: React.FC<StyleStudioModalProps> = ({
                     <Play className="w-3 h-3 fill-current" />
                     <span>Preview</span>
                   </button>
+                </div>
+              </div>
+
+              {/* Canvas Width / Ultrawide Layout Mode */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    Canvas Width & Ultrawide Mode
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Expand edge-to-edge on QHD, 21:9, 4K &amp; 32:9 displays, or constrain content to a classic width
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'fluid', label: 'Fluid / Ultrawide', hint: 'Full viewport width' },
+                      { id: 'wide', label: 'Wide (1920px)', hint: 'Full HD centered' },
+                      { id: 'classic', label: 'Classic (1280px)', hint: 'Original compact cap' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = (prefs.layoutWidth || 'fluid') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`layout-width-${opt.id}`}
+                        aria-pressed={active}
+                        onClick={() => onUpdatePrefs({ ...prefs, layoutWidth: opt.id })}
+                        className={`px-3 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold leading-tight">{opt.label}</div>
+                        <div className={`text-[10px] mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'}`}>
+                          {opt.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>

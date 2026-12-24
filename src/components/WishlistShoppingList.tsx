@@ -219,7 +219,7 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Top 60 Wishlist Hunt List
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-300 max-w-2xl 2xl:max-w-4xl leading-relaxed">
               Every wishlisted comic is mathematically prioritized across 3 key collection drivers:
               <strong className="text-emerald-400 ml-1">Series Completion</strong>,
               <strong className="text-amber-400 ml-1">Event Completion</strong>, and
@@ -419,7 +419,7 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-3.5 3xl:gap-4">
           {filteredAndSortedList.map((item, index) => {
             const isChecked = selectedComicIds.has(item.comic.id);
 
@@ -663,8 +663,8 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
       )}
 
       {/* Floating Bottom Purchase Bar (Optimized for In-Store Phone Shopping) */}
-      <div className="fixed bottom-[calc(61px+env(safe-area-inset-bottom,0px))] md:bottom-0 left-0 right-0 z-30 md:z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-2xl py-2.5 sm:py-3 px-4 sm:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="fixed bottom-[calc(61px+env(safe-area-inset-bottom,0px))] md:bottom-0 left-0 right-0 z-30 md:z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-2xl py-2.5 sm:py-3 px-4 sm:px-8 2xl:px-10 4xl:px-12">
+        <div className="vault-container flex flex-col sm:flex-row items-center justify-between gap-3">
           {/* Status Counter */}
           <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
             <div className="flex items-center gap-2">
@@ -706,7 +706,7 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
                 <select
                   value={targetBoxId}
                   onChange={(e) => setTargetBoxId(parseInt(e.target.value, 10))}
-                  className="bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs cursor-pointer max-w-[150px] sm:max-w-[180px] truncate"
+                  className="bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-xs cursor-pointer max-w-[150px] sm:max-w-[180px] lg:max-w-[260px] 2xl:max-w-[340px] truncate"
                 >
                   <option value={0}>Box #0: Unallocated / Staging Queue</option>
                   {boxes.map((b) => (

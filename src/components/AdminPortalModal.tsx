@@ -177,7 +177,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
       }}
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-center p-2 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-5xl 2xl:max-w-6xl 4xl:max-w-7xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
         
         {/* Header Bar */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/80 shrink-0">

@@ -726,10 +726,10 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
       </div>
 
       {/* Main 2-Column Desktop Storage View */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_480px] 4xl:grid-cols-[minmax(0,1fr)_540px] gap-6 items-start">
         
         {/* Left Column: Configured Boxes Shelf Grid */}
-        <div ref={leftShelfRef} className="lg:col-span-7 space-y-4">
+        <div ref={leftShelfRef} className="min-w-0 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-slate-800 dark:text-slate-200 text-sm flex items-center gap-2">
               <MapPin className="w-4 h-4 text-slate-700 dark:text-slate-300" />
@@ -740,7 +740,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-4">
             {boxStats.map((stat) => {
               const { box, currentComics, currentUsedThickness, currentPercent, proposedUsedThickness, proposedPercent, isCurrentOverCapacity, isProposedOverCapacity } = stat;
               const isSelected = box.id === activeBoxId;
@@ -912,7 +912,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                         <span className="font-bold text-slate-700 dark:text-slate-200 block">
                           {stat.currentCount} {stat.currentCount === 1 ? 'comic' : 'comics'}
                         </span>
-                        <span className="text-slate-400 dark:text-slate-500 italic truncate block max-w-[100px]">
+                        <span className="text-slate-400 dark:text-slate-500 italic truncate block max-w-[120px] 2xl:max-w-[180px]">
                           {box.location}
                         </span>
                       </div>
@@ -938,7 +938,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
         </div>
 
         {/* Right Column: Active Box Inspector & Items List */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm sticky top-20">
             
             <div ref={cardTopControlsRef}>

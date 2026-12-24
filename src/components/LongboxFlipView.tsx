@@ -44,8 +44,28 @@ export const LongboxFlipView: React.FC<LongboxFlipViewProps> = ({
 }) => {
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [stageWidth, setStageWidth] = useState<number>(1280);
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const nextWidth = el.clientWidth;
+      if (nextWidth > 0) setStageWidth(nextWidth);
+    };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.round(entry.contentRect.width);
+        if (w > 0) setStageWidth(w);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isFullscreen]);
 
   const toggleFullscreen = useCallback(() => {
     setIsFullscreen((prev) => {
@@ -139,7 +159,11 @@ export const LongboxFlipView: React.FC<LongboxFlipViewProps> = ({
       ? Number(activeComic.estimatedValue)
       : null;
 
-  const neighborCount = isFullscreen ? VISIBLE_NEIGHBORS_FULLSCREEN : VISIBLE_NEIGHBORS;
+  const baseNeighbors = isFullscreen ? VISIBLE_NEIGHBORS_FULLSCREEN : VISIBLE_NEIGHBORS;
+  const baseGap = isFullscreen ? 215 : 165;
+  const stepGap = isFullscreen ? 112 : 92;
+  const neededNeighbors = Math.ceil(Math.max(0, stageWidth / 2 - baseGap) / stepGap) + 2;
+  const neighborCount = Math.min(16, Math.max(baseNeighbors, neededNeighbors));
   const startIdx = Math.max(0, safeIndex - neighborCount);
   const endIdx = Math.min(comics.length - 1, safeIndex + neighborCount);
   const windowItems: { comic: ComicBook; index: number; offset: number }[] = [];
@@ -222,7 +246,7 @@ export const LongboxFlipView: React.FC<LongboxFlipViewProps> = ({
           }
         }}
         className={`relative z-10 flex items-center justify-center select-none overflow-hidden ${
-          isFullscreen ? 'flex-1 min-h-0' : 'h-[460px] sm:h-[550px]'
+          isFullscreen ? 'flex-1 min-h-0' : 'h-[460px] sm:h-[550px] 3xl:h-[620px] 4xl:h-[680px]'
         }`}
         style={{ perspective: isFullscreen ? '1450px' : '1200px' }}
       >
@@ -260,8 +284,6 @@ export const LongboxFlipView: React.FC<LongboxFlipViewProps> = ({
             const absOffset = Math.abs(offset);
             const isCenter = offset === 0;
             // Spread covers smoothly edge-to-edge across wide viewports
-            const baseGap = isFullscreen ? 215 : 165;
-            const stepGap = isFullscreen ? 112 : 92;
             const translateX = offset === 0 ? 0 : Math.sign(offset) * (baseGap + (absOffset - 1) * stepGap);
             const translateZ = isCenter ? 80 : -30 - (absOffset - 1) * 28;
             // Pronounced Cover-Flow side rotation (50° → 65°) so side issues clearly angle inward
@@ -293,7 +315,7 @@ export const LongboxFlipView: React.FC<LongboxFlipViewProps> = ({
                   zIndex,
                 }}
                 className={`absolute transition-all duration-300 ease-out cursor-pointer group ${
-                  isFullscreen ? 'w-[210px] sm:w-[260px] lg:w-[290px]' : 'w-[185px] sm:w-[225px]'
+                  isFullscreen ? 'w-[210px] sm:w-[260px] lg:w-[290px] 4xl:w-[320px]' : 'w-[185px] sm:w-[225px] 2xl:w-[245px] 4xl:w-[270px]'
                 }`}
               >
                 {/* Main Comic Cover Card */}

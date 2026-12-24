@@ -245,7 +245,7 @@ export const ChallengeInsightsView: React.FC<ChallengeInsightsViewProps> = ({
               No upcoming milestones found in the "{tbrCategories.find((c) => c.id === selectedCategory)?.label || selectedCategory}" category for your current TBR queue.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-4">
               {filteredTbrItems.map((item) => {
                 const relevantHighlights = item.highlights.filter(
                   (h) => selectedCategory === 'All' || h.category === selectedCategory
@@ -365,7 +365,7 @@ export const ChallengeInsightsView: React.FC<ChallengeInsightsViewProps> = ({
                 : `No collection milestones found in the "${challengeCategories.find((c) => c.id === selectedCategory)?.label || selectedCategory}" category for this challenge snapshot.`}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-4">
               {filteredMilestones.map((m, idx) => {
                 const isEarliest = m.kind === 'Earliest';
 

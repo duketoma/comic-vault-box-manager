@@ -3,6 +3,7 @@ import { ComicBook, ComicCondition } from '../types';
 export type UiThemeSkin = 'modern' | 'pulp' | 'slab' | 'neon';
 export type HolofoilMode = 'keys' | 'all' | 'off';
 export type MotionIntensity = 'full' | 'subtle' | 'off';
+export type LayoutWidthMode = 'fluid' | 'wide' | 'classic';
 
 export interface UiStylePreferences {
   skin: UiThemeSkin;
@@ -10,6 +11,7 @@ export interface UiStylePreferences {
   holofoilMode: HolofoilMode;
   enableActionStamps: boolean;
   motionIntensity: MotionIntensity;
+  layoutWidth: LayoutWidthMode;
 }
 
 export const UI_STYLE_STORAGE_KEY = 'comic_vault_ui_style_v1';
@@ -20,6 +22,7 @@ export const DEFAULT_UI_STYLE_PREFS: UiStylePreferences = {
   holofoilMode: 'keys',
   enableActionStamps: true,
   motionIntensity: 'full',
+  layoutWidth: 'fluid',
 };
 
 export interface ThemeSkinMetadata {
@@ -81,6 +84,7 @@ export function loadUiStylePreferences(): UiStylePreferences {
     const validSkins: UiThemeSkin[] = ['modern', 'pulp', 'slab', 'neon'];
     const validFoil: HolofoilMode[] = ['keys', 'all', 'off'];
     const validMotion: MotionIntensity[] = ['full', 'subtle', 'off'];
+    const validLayoutWidths: LayoutWidthMode[] = ['fluid', 'wide', 'classic'];
 
     return {
       skin: validSkins.includes(parsed.skin) ? parsed.skin : 'modern',
@@ -91,6 +95,9 @@ export function loadUiStylePreferences(): UiStylePreferences {
       motionIntensity: validMotion.includes(parsed.motionIntensity)
         ? parsed.motionIntensity
         : 'full',
+      layoutWidth: validLayoutWidths.includes(parsed.layoutWidth)
+        ? parsed.layoutWidth
+        : 'fluid',
     };
   } catch {
     return { ...DEFAULT_UI_STYLE_PREFS };
@@ -111,6 +118,7 @@ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
   const root = document.documentElement;
   root.setAttribute('data-ui-skin', prefs.skin);
   root.setAttribute('data-motion', prefs.motionIntensity);
+  root.setAttribute('data-layout-width', prefs.layoutWidth || 'fluid');
 }
 
 /**

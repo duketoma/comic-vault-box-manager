@@ -141,7 +141,7 @@ export const ReadingQueue: React.FC<ReadingQueueProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-4">
         {queue.map((item, index) => {
           const meta = item.metadata;
           const isPending = pendingItemId === item.challengeItemId;

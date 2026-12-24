@@ -128,8 +128,8 @@ export const Box3DVisualizerModal: React.FC<Box3DVisualizerModalProps> = ({
           {/* Right: Comic Detail Panel (responsive drawer on mobile; 1/3 column on desktop) */}
           <div className={`border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-y-auto transition-all ${
             selectedComic
-              ? 'absolute inset-x-0 bottom-0 z-30 max-h-[70vh] md:static md:w-1/3 md:max-h-full shadow-2xl md:shadow-none'
-              : 'hidden md:block md:w-1/3'
+              ? 'absolute inset-x-0 bottom-0 z-30 max-h-[70vh] md:static md:w-1/3 xl:w-[400px] 2xl:w-[440px] 4xl:w-[480px] md:shrink-0 md:max-h-full shadow-2xl md:shadow-none'
+              : 'hidden md:block md:w-1/3 xl:w-[400px] 2xl:w-[440px] 4xl:w-[480px] md:shrink-0'
           }`}>
             {selectedComic ? (
               <div className="relative">

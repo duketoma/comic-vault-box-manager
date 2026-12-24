@@ -217,7 +217,7 @@ export const VaultSpotlightBanner: React.FC<VaultSpotlightBannerProps> = ({
 
       <div className="relative z-10 p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Left: Vault Value & KPI Bento */}
-        <div className="lg:col-span-7 flex flex-col justify-between space-y-3 lg:pr-2">
+        <div className="lg:col-span-7 2xl:col-span-8 4xl:col-span-9 flex flex-col justify-between space-y-3 lg:pr-2">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[10px] font-extrabold uppercase tracking-wider">
               <Sparkles className="w-3 h-3 text-amber-300" />
@@ -338,7 +338,7 @@ export const VaultSpotlightBanner: React.FC<VaultSpotlightBannerProps> = ({
 
         {/* Right: Grail Spotlight Card */}
         {activeGrail && (
-          <div className="lg:col-span-5 w-full h-full flex items-center gap-4 bg-white/7 hover:bg-white/11 backdrop-blur-md border border-white/12 rounded-2xl p-3.5 sm:p-4 transition-all group/grail">
+          <div className="lg:col-span-5 2xl:col-span-4 4xl:col-span-3 4xl:max-w-xl 4xl:ml-auto w-full h-full flex items-center gap-4 bg-white/7 hover:bg-white/11 backdrop-blur-md border border-white/12 rounded-2xl p-3.5 sm:p-4 transition-all group/grail">
             {/* Tilted Cover */}
             <button
               type="button"

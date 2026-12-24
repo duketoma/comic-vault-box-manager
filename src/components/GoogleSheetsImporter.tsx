@@ -1110,7 +1110,7 @@ export const GoogleSheetsImporter: React.FC<GoogleSheetsImporterProps> = ({
           {/* TAB: Overview */}
           {activeSubsheet === 'overview' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 4xl:grid-cols-6 gap-4">
                 
                 {/* Card 1: Comics */}
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 space-y-2">
@@ -1415,7 +1415,7 @@ export const GoogleSheetsImporter: React.FC<GoogleSheetsImporterProps> = ({
                 <span className="text-xs text-slate-400 dark:text-slate-500">{subsheets.contributors.rows.length} rows loaded</span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-8 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-800 dark:text-slate-300 mb-1">Series Name Column</label>
                   <select
@@ -1528,7 +1528,7 @@ export const GoogleSheetsImporter: React.FC<GoogleSheetsImporterProps> = ({
                 <span className="text-xs text-slate-400 dark:text-slate-500">{subsheets.characterAppearances.rows.length} rows loaded</span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-8 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-800 dark:text-slate-300 mb-1">Series Name Column</label>
                   <select
@@ -1641,7 +1641,7 @@ export const GoogleSheetsImporter: React.FC<GoogleSheetsImporterProps> = ({
                 <span className="text-xs text-slate-400 dark:text-slate-500">{subsheets.seriesTotals.rows.length} rows loaded</span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-8 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-800 dark:text-slate-300 mb-1">Publisher Name Column</label>
                   <select
@@ -1767,7 +1767,7 @@ export const GoogleSheetsImporter: React.FC<GoogleSheetsImporterProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 3xl:grid-cols-6 4xl:grid-cols-8 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-800 dark:text-slate-300 mb-1">Comic Title *</label>
                   <select

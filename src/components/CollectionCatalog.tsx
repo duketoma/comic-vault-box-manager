@@ -105,7 +105,7 @@ export const CatalogSkeletonGrid: React.FC<{ count?: number; viewMode?: 'grid' |
     <div
       data-testid="catalog-skeleton-grid"
       data-skeleton-mode="grid"
-      className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"
+      className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-[repeat(auto-fill,minmax(195px,1fr))] gap-4 4xl:gap-5"
     >
       {Array.from({ length: count }).map((_, idx) => (
         <div
@@ -915,7 +915,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
         {isFilterDrawerOpen && (
         <div
           data-testid="catalog-filter-drawer"
-          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 pt-3 mt-2 border-t border-slate-100 dark:border-slate-800"
+          className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 3xl:grid-cols-8 4xl:grid-cols-12 gap-3 pt-3 mt-2 border-t border-slate-100 dark:border-slate-800"
         >
           
           {/* Series Run */}
@@ -969,7 +969,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
           </div>
 
           {/* Release Date Range */}
-          <div>
+          <div className="3xl:col-span-2">
             <label className="block text-[11px] font-semibold text-blue-700 dark:text-blue-400 mb-1">Release Date Range</label>
             <div className="flex items-center gap-2">
               <input
@@ -1526,7 +1526,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
       ) : viewMode === 'grid' ? (
         
         /* GRID VIEW */
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-[repeat(auto-fill,minmax(195px,1fr))] gap-4 4xl:gap-5">
           {visibleComics.map((comic) => {
             const box = boxes.find(b => b.id === comic.currentBoxId);
             const showHolofoil = isComicHolofoilEligible(comic, uiStylePrefs.holofoilMode);
@@ -2029,7 +2029,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
                             )}
                           </div>
                           {comic.characterAppearances && comic.characterAppearances.length > 0 && (
-                            <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium truncate max-w-[180px]">
+                            <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium truncate max-w-[180px] 2xl:max-w-[300px] 4xl:max-w-[440px]">
                               🦸 {comic.characterAppearances.map(c => c.characterName).slice(0, 2).join(', ')}
                             </div>
                           )}

@@ -966,40 +966,44 @@ export default function App() {
       />
 
       {syncToast && (
-        <div className="bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-900/60 px-4 py-2 text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-2 max-w-5xl">
-            <span className="font-bold shrink-0 bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 px-2 py-0.5 rounded text-[11px]">
-              Wi-Fi Sync Complete
-            </span>
-            <span>{syncToast}</span>
+        <div className="bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-900/60 py-2 text-xs text-emerald-900 dark:text-emerald-200 shadow-xs">
+          <div className="vault-container px-4 sm:px-6 lg:px-8 2xl:px-10 4xl:px-12 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="font-bold shrink-0 bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 px-2 py-0.5 rounded text-[11px]">
+                Wi-Fi Sync Complete
+              </span>
+              <span>{syncToast}</span>
+            </div>
           </div>
         </div>
       )}
 
       {syncStatus.connectionState === 'offline' && syncStatus.pendingCount > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900/60 px-4 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-2 max-w-5xl">
-            <span className="font-bold shrink-0 bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded text-[11px]">
-              Offline Mode Active
-            </span>
-            <span>
-              {syncStatus.pendingCount} offline {syncStatus.pendingCount === 1 ? 'change' : 'changes'} saved locally in IndexedDB. Will auto-sync when back on home Wi-Fi.
-            </span>
+        <div className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900/60 py-2 text-xs text-amber-900 dark:text-amber-200 shadow-xs">
+          <div className="vault-container px-4 sm:px-6 lg:px-8 2xl:px-10 4xl:px-12 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="font-bold shrink-0 bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded text-[11px]">
+                Offline Mode Active
+              </span>
+              <span>
+                {syncStatus.pendingCount} offline {syncStatus.pendingCount === 1 ? 'change' : 'changes'} saved locally in IndexedDB. Will auto-sync when back on home Wi-Fi.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void triggerSync();
+              }}
+              className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] shrink-0 cursor-pointer transition-colors"
+            >
+              Sync Now
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              void triggerSync();
-            }}
-            className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] shrink-0 cursor-pointer transition-colors"
-          >
-            Sync Now
-          </button>
         </div>
       )}
 
       {/* Main Content View Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-6">
+      <main className="flex-1 vault-container px-4 sm:px-6 lg:px-8 2xl:px-10 4xl:px-12 py-6 pb-24 md:pb-6">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
@@ -1287,7 +1291,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 py-6 text-center text-xs text-slate-500 dark:text-slate-400 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="vault-container px-4 sm:px-6 lg:px-8 2xl:px-10 4xl:px-12 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div>
             <strong className="text-slate-800 dark:text-slate-200">Comic Archive Pro</strong> • {boxes.length} Storage Box & Reading Manager
           </div>

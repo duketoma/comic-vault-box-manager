@@ -830,7 +830,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
       }}
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center p-2 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl lg:max-w-3xl 2xl:max-w-4xl 4xl:max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
 
         {/* Scrollable Content Body */}
         <div className="flex-1 overflow-y-auto min-h-0 scrollbar-thin">
@@ -2462,7 +2462,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
           }}
           className="fixed inset-0 z-60 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden my-auto text-slate-900 dark:text-slate-100">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl 2xl:max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-auto text-slate-900 dark:text-slate-100">
             <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400">

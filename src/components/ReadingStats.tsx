@@ -1592,7 +1592,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               </div>
 
               {eventPieData.length > 0 ? (
-                <div className="h-64 mt-4">
+                <div className="h-64 3xl:h-72 4xl:h-80 mt-4">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1637,7 +1637,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               </div>
 
               {allEventsComparisonData.length > 0 ? (
-                <div className="h-64 mt-4">
+                <div className="h-64 3xl:h-72 4xl:h-80 mt-4">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={allEventsComparisonData.slice(0, 8)} margin={{ top: 10, right: 10, left: -20, bottom: 25 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -1733,7 +1733,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
 
                       {/* On-Demand Progressive Issue Grid */}
                       {isExpanded && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-[repeat(auto-fill,minmax(265px,1fr))] gap-3 pt-1">
                           {displayedComics.map((comic) => (
                             <div key={comic.id} className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 rounded-xl p-2.5 flex items-start gap-3 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all">
                               <img
@@ -1843,7 +1843,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                 </div>
 
                 {singleEventShowIssues && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-[repeat(auto-fill,minmax(265px,1fr))] gap-3 pt-1">
                     {visibleEventComics.map((comic) => (
                       <div key={comic.id} className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 rounded-xl p-2.5 flex items-start gap-3 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all">
                         <img
@@ -1988,7 +1988,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">No series currently have remaining issues to collect.</p>
                 </div>
               ) : (
-                <div className="h-72">
+                <div className="h-72 3xl:h-80 4xl:h-96">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={topSeriesChartData} margin={{ top: 10, right: 10, left: -20, bottom: 45 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -2134,7 +2134,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4">
               {filteredSeries.map((s) => (
                 <div 
                   key={s.seriesName}
@@ -2431,7 +2431,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               </div>
 
               {/* Artists Who Write Cards Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
                 {artistsWhoWriteList.slice(0, 6).map((c) => (
                   <div
                     key={c.name}
@@ -2516,7 +2516,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                   No creator role data found. Import Google Sheets subsheets to populate.
                 </div>
               ) : (
-                <div className="h-64">
+                <div className="h-64 3xl:h-72 4xl:h-80">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={roleDistributionData.slice(0, 8)} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -2563,7 +2563,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                   <p>No creator records match this category.</p>
                 </div>
               ) : (
-                <div className="h-64">
+                <div className="h-64 3xl:h-72 4xl:h-80">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={topCreatorsChartData} margin={{ top: 10, right: 10, left: -20, bottom: 35 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -2628,7 +2628,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 max-h-96 overflow-y-auto pr-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] gap-3 max-h-96 overflow-y-auto pr-1">
                   {sortedIssues.map((iss) => (
                     <div key={iss.id} className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 flex flex-col justify-between shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-500 transition-all">
                       <div className="flex gap-2 items-start">
@@ -2777,7 +2777,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                 <p>Try clearing your search query or selecting "All Roles".</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3.5">
                 {filteredCreators.slice(0, 48).map((cr) => (
                   <div
                     key={cr.name}
@@ -2941,7 +2941,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               </div>
 
               {/* Top Character Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
                 {characterRankingList.slice(0, 6).map((chr) => (
                   <div
                     key={chr.name}
@@ -3025,7 +3025,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               </div>
             ) : (
               <div className="overflow-x-auto overflow-y-hidden pb-2">
-                <div className="min-w-[750px] h-72">
+                <div className="min-w-[750px] h-72 3xl:h-80 4xl:h-96">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={characterRankingList.slice(0, 18)} margin={{ top: 10, right: 10, left: -20, bottom: 45 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -3095,7 +3095,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 max-h-96 overflow-y-auto pr-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] gap-3 max-h-96 overflow-y-auto pr-1">
                   {sortedIssues.map((iss) => (
                     <div key={iss.id} className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 flex flex-col justify-between shadow-2xs hover:border-pink-300 dark:hover:border-pink-500 transition-all">
                       <div className="flex gap-2 items-start">
@@ -3266,7 +3266,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                 <p>Try clearing your search query or switching to "All".</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3.5">
                 {filteredCharacters.slice(0, 48).map((chr) => (
                   <div
                     key={chr.name}
@@ -3518,7 +3518,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                       </div>
 
                       {collectionBadges.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
                           {collectionBadges.map(renderBadgeCard)}
                         </div>
                       ) : (
@@ -3552,7 +3552,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                       </div>
 
                       {readingBadges.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
                           {readingBadges.map(renderBadgeCard)}
                         </div>
                       ) : (
@@ -3586,7 +3586,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                       </div>
 
                       {eventBadges.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
                           {eventBadges.map(renderBadgeCard)}
                         </div>
                       ) : (
@@ -3617,7 +3617,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                 <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Almost completed!</span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
                 {inProgressMilestones.map((s) => (
                   <div key={s.seriesName || s.title} className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
@@ -3669,7 +3669,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               <span className="text-xs text-slate-500 dark:text-slate-400">Used vs. container capacity</span>
             </div>
 
-            <div className="h-64 mt-4">
+            <div className="h-64 3xl:h-72 4xl:h-80 mt-4">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={boxCapacityData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -3695,7 +3695,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
               <span className="text-xs text-slate-500 dark:text-slate-400">Total Titles</span>
             </div>
 
-            <div className="h-64 mt-4">
+            <div className="h-64 3xl:h-72 4xl:h-80 mt-4">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -3765,7 +3765,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                     <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     Top Comic Titles Across All Boxes
                   </h4>
-                  <div className="h-64">
+                  <div className="h-64 3xl:h-72 4xl:h-80">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={allBoxesSeriesData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -3784,7 +3784,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     Reading Status Breakdown by Box
                   </h4>
-                  <div className="h-64">
+                  <div className="h-64 3xl:h-72 4xl:h-80">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={boxReadingStatusComparison} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -3845,7 +3845,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                         {activeBox.seriesData.length === 0 ? (
                           <div className="h-56 flex items-center justify-center text-xs text-slate-400">No comics stored in this box yet.</div>
                         ) : (
-                          <div className="h-56">
+                          <div className="h-56 3xl:h-64 4xl:h-72">
                             <ResponsiveContainer width="100%" height="100%">
                               <BarChart data={activeBox.seriesData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" opacity={0.3} />
@@ -3868,7 +3868,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                         {activeBox.publisherData.length === 0 ? (
                           <div className="h-56 flex items-center justify-center text-xs text-slate-400">No publishers to display.</div>
                         ) : (
-                          <div className="h-56">
+                          <div className="h-56 3xl:h-64 4xl:h-72">
                             <ResponsiveContainer width="100%" height="100%">
                               <PieChart>
                                 <Pie
@@ -3911,7 +3911,7 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
                           This storage box is currently empty.
                         </div>
                       ) : (
-                        <div className="p-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 max-h-96 overflow-y-auto">
+                        <div className="p-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] gap-3 max-h-96 overflow-y-auto">
                           {activeBox.boxComics.map((comic) => (
                             <div key={comic.id} className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-lg p-2 flex flex-col justify-between shadow-xs hover:border-slate-400 dark:hover:border-slate-500 transition-all">
                               <div className="flex gap-2 items-start">

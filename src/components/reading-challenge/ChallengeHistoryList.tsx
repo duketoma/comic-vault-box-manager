@@ -60,7 +60,7 @@ export const ChallengeHistoryList: React.FC<ChallengeHistoryListProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[repeat(auto-fill,minmax(420px,1fr))] gap-4">
         {history.map((item) => {
           const isCompleted = item.status === 'Completed';
           const endedDate = item.completedAt || item.endedAt;
