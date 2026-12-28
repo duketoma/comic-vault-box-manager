@@ -30,14 +30,14 @@ service firebase.storage {
         request.resource.contentType == 'image/webp';
     }
 
-    // 1. Canonical Master Covers (Compressed .webp only, readable by authenticated users, writable by Admin)
+    // 1. Canonical Master Covers (Compressed .webp only, publicly readable for <img> tags, writable by Admin)
     match /covers/master/{fileName} {
-      allow read: if isAuthenticated();
+      allow read: if true;
       allow write: if isAdmin() && isValidWebpUpload(250 * 1024);
     }
 
     match /covers/master-full/{fileName} {
-      allow read: if isAuthenticated();
+      allow read: if true;
       allow write: if isAdmin() && isValidWebpUpload(500 * 1024);
     }
 
@@ -50,7 +50,7 @@ service firebase.storage {
 
     // 3. Staged Community Cover Proposals (Compressed .webp max 350 KB; auto-deleted on reject/veto)
     match /covers/proposals/{fileName} {
-      allow read: if isAuthenticated();
+      allow read: if true;
       allow create, update: if isVipTier1OrHigher() && isValidWebpUpload(350 * 1024);
       allow delete: if isAdmin();
     }
