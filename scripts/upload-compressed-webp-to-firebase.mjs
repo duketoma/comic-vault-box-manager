@@ -19,7 +19,10 @@ import {
   FULL_COVER_MAX_WIDTH,
   FULL_COVER_WEBP_QUALITY,
 } from '../server/services/webpMasterUploadPipeline.ts';
-import { splitComicIntoMasterAndUserInstance } from '../server/services/firestoreMigrationTransform.ts';
+import {
+  splitComicIntoMasterAndUserInstance,
+  isFirebaseStorageUrl,
+} from '../server/services/firestoreMigrationTransform.ts';
 
 dotenv.config({ path: ['.env.local', '.env'] });
 
@@ -151,6 +154,7 @@ async function main() {
   console.log('====================================================================');
   console.log(' Comic Vault — Compressed Master WebP Upload to Firebase Storage');
   console.log(` Mode:            ${isDryRun ? 'DRY RUN (No Cloud Uploads)' : 'LIVE UPLOAD'}`);
+  console.log(` Overwrite:       ${forceOverwrite ? 'FORCE (Re-uploading existing)' : 'SKIP EXISTING (Pass --force to overwrite)'}`);
   console.log(` Source Folder:   ${resolvedDir}`);
   console.log(` Project ID:      ${FIREBASE_PROJECT_ID}`);
   console.log(` Storage Bucket:  ${FIREBASE_STORAGE_BUCKET}`);
@@ -170,11 +174,32 @@ async function main() {
   const matchResult = matchLocalCoverFilesToComics(localFiles, comics, FIREBASE_STORAGE_BUCKET);
 
   const allMatched = [...matchResult.matchedFrontCovers, ...matchResult.matchedFullCovers];
+  const comicsById = new Map(comics.map((c) => [c.id, c]));
+  const toProcess = [];
+  const skippedExisting = [];
+
+  for (const assignment of allMatched) {
+    if (!forceOverwrite) {
+      const existingComic = comicsById.get(assignment.comicId);
+      const alreadyUploaded =
+        assignment.coverType === 'full'
+          ? isFirebaseStorageUrl(existingComic?.coverImageFull)
+          : isFirebaseStorageUrl(existingComic?.coverImage);
+      if (alreadyUploaded) {
+        skippedExisting.push(assignment);
+        continue;
+      }
+    }
+    toProcess.push(assignment);
+  }
+
   console.log(`[2/5] Matching Summary against ${comics.length} catalog comics:`);
   console.log(`      - Matched Standard Front Covers:  ${matchResult.matchedFrontCovers.length}`);
   console.log(`      - Matched Full Wraparound Covers: ${matchResult.matchedFullCovers.length}`);
   console.log(`      - Ignored Placeholder Files:      ${matchResult.ignoredPlaceholderFiles.length}`);
   console.log(`      - Unmatched Files:                ${matchResult.unmatchedFiles.length}`);
+  console.log(`      - Skipped (Already in Master):    ${skippedExisting.length}`);
+  console.log(`      - Queued for Upload:              ${toProcess.length}`);
 
   if (matchResult.unmatchedFiles.length > 0) {
     console.log('\n--- Unmatched Files List ---');
@@ -189,9 +214,14 @@ async function main() {
     return;
   }
 
+  if (toProcess.length === 0) {
+    console.log('\nAll matched covers are already uploaded to Master Storage. Pass --force to re-compress and overwrite.');
+    return;
+  }
+
   if (isDryRun) {
     // Test-compress up to 10 sample files to estimate compressed output size
-    const sampleItems = allMatched.slice(0, Math.min(10, allMatched.length));
+    const sampleItems = toProcess.slice(0, Math.min(10, toProcess.length));
     let sampleRawBytes = 0;
     let sampleCompressedBytes = 0;
 
@@ -203,13 +233,13 @@ async function main() {
     }
 
     const avgCompressedKb = sampleCompressedBytes / sampleItems.length / 1024;
-    const projectedTotalMb = (avgCompressedKb * allMatched.length) / 1024;
+    const projectedTotalMb = (avgCompressedKb * toProcess.length) / 1024;
     const ratioPct = sampleRawBytes > 0 ? ((1 - sampleCompressedBytes / sampleRawBytes) * 100).toFixed(1) : '0';
 
     console.log(`\n[Dry-Run Compression Sample (${sampleItems.length} files)]:`);
     console.log(`      - Average Compressed Size:        ${avgCompressedKb.toFixed(1)} KB / cover`);
     console.log(`      - Size Reduction:                 -${ratioPct}%`);
-    console.log(`      - Projected Bucket Footprint:     ~${projectedTotalMb.toFixed(1)} MB (out of 5,120 MB free tier)`);
+    console.log(`      - Projected Upload Footprint:     ~${projectedTotalMb.toFixed(1)} MB (for ${toProcess.length} queued covers)`);
     console.log('\nDry run complete! Run without --dry-run to compress and upload to Firebase Cloud Storage.');
     return;
   }
@@ -230,9 +260,9 @@ async function main() {
   let uploadedCount = 0;
   let totalUploadedBytes = 0;
 
-  console.log(`[4/5] Compressing and uploading ${allMatched.length} covers (concurrency=${concurrency})...`);
+  console.log(`[4/5] Compressing and uploading ${toProcess.length} covers (concurrency=${concurrency})...`);
 
-  await runPool(allMatched, concurrency, async (assignment) => {
+  await runPool(toProcess, concurrency, async (assignment) => {
     const rawBuffer = await fs.readFile(assignment.file.filePath);
     const compressedBuffer = await compressCoverBufferToWebp(rawBuffer, assignment.coverType);
 
@@ -258,9 +288,9 @@ async function main() {
       entry.frontPublicUrl = assignment.publicUrl;
     }
 
-    if (uploadedCount % 50 === 0 || uploadedCount === allMatched.length) {
+    if (uploadedCount % 50 === 0 || uploadedCount === toProcess.length) {
       console.log(
-        `  [Storage Upload] ${uploadedCount} / ${allMatched.length} (${(
+        `  [Storage Upload] ${uploadedCount} / ${toProcess.length} (${(
           totalUploadedBytes /
           (1024 * 1024)
         ).toFixed(2)} MB total compressed)`
