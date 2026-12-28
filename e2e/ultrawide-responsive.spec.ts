@@ -94,23 +94,23 @@ test.describe('High-Resolution & Ultrawide Responsive Layout', () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Comic Archive Pro' })).toBeVisible({ timeout: 15000 });
-      await expect(page.locator('[data-testid="comic-card"]').first()).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="comic-card"]')).toHaveCount(32, { timeout: 10000 });
 
       const main = page.locator('main');
       const mainBox = await main.boundingBox();
       expect(mainBox).not.toBeNull();
       expect(mainBox!.width).toBeGreaterThanOrEqual(vp.minMainWidth);
 
-      // Verify Catalog Grid uses more than 6 columns on wide viewports
+      // Verify Catalog Grid uses more than 6 columns on wide viewports (use offsetTop/offsetLeft so
+      // spring-physics entrance rotation on tab-spring-container cannot skew row detection at 4K)
       const firstRowCols = await page.evaluate(() => {
-        const cards = Array.from(document.querySelectorAll('[data-testid="comic-card"]'));
+        const cards = Array.from(document.querySelectorAll('[data-testid="comic-card"]')) as HTMLElement[];
         if (cards.length === 0) return 0;
-        const firstTop = Math.round(cards[0].getBoundingClientRect().top);
+        const firstOffsetTop = cards[0].offsetTop;
         const xs = new Set<number>();
         for (const card of cards) {
-          const rect = card.getBoundingClientRect();
-          if (Math.abs(Math.round(rect.top) - firstTop) < 8) {
-            xs.add(Math.round(rect.left));
+          if (Math.abs(card.offsetTop - firstOffsetTop) < 8) {
+            xs.add(card.offsetLeft);
           }
         }
         return xs.size;
