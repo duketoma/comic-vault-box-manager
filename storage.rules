@@ -41,9 +41,9 @@ service firebase.storage {
       allow write: if isAdmin() && isValidWebpUpload(500 * 1024);
     }
 
-    // 2. VIP Personal Cover Overrides (Scoped per user UID, compressed .webp max 350 KB)
+    // 2. VIP Personal Cover Overrides (Scoped per user UID, compressed .webp max 350 KB; publicly readable for <img> tags)
     match /covers/users/{userId}/{fileName} {
-      allow read: if isOwner(userId) || isAdmin();
+      allow read: if true;
       allow create, update: if (isOwner(userId) && isVipTier1OrHigher() && isValidWebpUpload(350 * 1024)) || isAdmin();
       allow delete: if isOwner(userId) || isAdmin();
     }
