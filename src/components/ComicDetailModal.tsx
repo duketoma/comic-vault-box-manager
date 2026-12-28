@@ -59,7 +59,8 @@ import {
   ChevronDown,
   TrendingUp,
   TrendingDown,
-  Boxes
+  Boxes,
+  ZoomIn
 } from 'lucide-react';
 import { getSlabNumericGradeLabel, isComicHolofoilEligible } from '../utils/uiThemeConfig';
 import { submitProposal } from '../services/proposalClientService';
@@ -311,6 +312,9 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showFullArtModal) {
+          return;
+        }
         if (cropperTargetField !== null) {
           setCropperTargetField(null);
           return;
@@ -324,7 +328,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleModalClose, cropperTargetField, showCoverMenu]);
+  }, [handleModalClose, cropperTargetField, showCoverMenu, showFullArtModal]);
 
   // Close Manage Cover popover on outside click
   useEffect(() => {
@@ -679,12 +683,16 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   const activeOverrideUrl = isViewingFull ? comic.coverImageFullOverride : comic.coverImageOverride;
   const activeMasterUrl = isViewingFull ? comic.masterCoverImageFull : comic.masterCoverImage;
 
+  const hasFullCover = Boolean(coverImageFull || comic.coverImageFull);
+
   const isPlaceholderCover =
     !activeEffectiveUrl ||
     activeEffectiveUrl.toLowerCase() === 'noimage.webp' ||
     activeEffectiveUrl.toLowerCase() === 'noimage.png' ||
     activeEffectiveUrl.toLowerCase().includes('noimage') ||
     activeEffectiveUrl.includes('1h-E8ndmQeDajXJaZKqRW9JU9PjXZH0jX');
+
+  const canOpenShowcase = !isPlaceholderCover || hasFullCover;
 
   const isUsingPersonalOverride =
     !isPlaceholderCover &&
@@ -929,30 +937,50 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                   onError={handleImageError}
                   referrerPolicy="no-referrer"
                   className={`${
-                    heroViewMode === 'full' && (coverImageFull || comic.coverImageFull)
+                    heroViewMode === 'full' && hasFullCover
                       ? 'w-60 h-40 sm:w-72 sm:h-48 object-contain bg-black/40'
                       : 'w-36 h-54 sm:w-40 sm:h-60 object-cover'
-                  } transition-all cursor-pointer block`}
+                  } transition-all ${canOpenShowcase ? 'cursor-pointer' : ''} block`}
                   onClick={() => {
-                    if (comic.coverImageFull) setShowFullArtModal(true);
+                    if (canOpenShowcase) setShowFullArtModal(true);
                   }}
-                  title={comic.coverImageFull ? 'Click to open full-art showcase' : undefined}
+                  title={
+                    canOpenShowcase
+                      ? hasFullCover
+                        ? 'Click to open full-art showcase'
+                        : 'Click to inspect cover up close'
+                      : undefined
+                  }
                 />
                 <div className="comic-mylar-glare" />
                 {heroHolofoil && <div className="comic-holofoil-overlay" />}
 
-                {(coverImageFull || comic.coverImageFull) && (
+                {canOpenShowcase && (
                   <button
                     type="button"
+                    data-testid="open-cover-showcase-btn"
                     onClick={(e) => {
                       e.stopPropagation();
                       setShowFullArtModal(true);
                     }}
-                    className="absolute bottom-2 right-2 z-10 bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-extrabold px-2 py-1 rounded-lg shadow-lg flex items-center gap-1 transition-all cursor-pointer"
-                    title="Open Full Art Showcase"
+                    className={`absolute bottom-2 right-2 z-10 text-white text-[10px] font-extrabold px-2 py-1 rounded-lg shadow-lg flex items-center gap-1 transition-all cursor-pointer ${
+                      hasFullCover
+                        ? 'bg-purple-600 hover:bg-purple-700'
+                        : 'bg-slate-900/80 hover:bg-indigo-600 backdrop-blur-xs'
+                    }`}
+                    title={hasFullCover ? 'Open Full Art Showcase' : 'Inspect front cover up close'}
                   >
-                    <Sparkles className="w-3 h-3" />
-                    <span>Showcase</span>
+                    {hasFullCover ? (
+                      <>
+                        <Sparkles className="w-3 h-3" />
+                        <span>Showcase</span>
+                      </>
+                    ) : (
+                      <>
+                        <ZoomIn className="w-3 h-3" />
+                        <span>Zoom</span>
+                      </>
+                    )}
                   </button>
                 )}
               </div>
@@ -2311,9 +2339,22 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       alt={comic.title}
                       onError={handleImageError}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
+                      onClick={() => {
+                        if (!isPlaceholderCover) setShowFullArtModal(true);
+                      }}
+                      className={`w-full h-full object-contain ${!isPlaceholderCover ? 'cursor-pointer' : ''}`}
                     />
                   </div>
+                  {!isPlaceholderCover && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFullArtModal(true)}
+                      className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      <span>Inspect Front Cover Up Close</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
@@ -2713,8 +2754,13 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
         <FullArtShowcaseModal
           isOpen={showFullArtModal}
           onClose={() => setShowFullArtModal(false)}
-          comic={comic}
+          comic={{
+            ...comic,
+            coverImage: coverImage || comic.coverImage,
+            coverImageFull: coverImageFull || comic.coverImageFull || undefined,
+          }}
           allComics={allComics}
+          initialViewMode={hasFullCover ? 'full' : 'front'}
         />
       )}
     </div>

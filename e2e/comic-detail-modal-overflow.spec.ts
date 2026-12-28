@@ -196,7 +196,8 @@ test.describe('Comic Detail Modal Large Character & Creator Overflow Handling', 
       genre: 'Superhero',
       writer: 'Howard Mackie',
       artist: 'Javier Saltares',
-      coverImage: 'NoImage.webp',
+      coverImage:
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='600'%3E%3Crect width='400' height='600' fill='%231e293b'/%3E%3Ctext x='50%25' y='50%25' fill='%23f8fafc' font-size='28' font-family='sans-serif' text-anchor='middle'%3EGhost Rider %2326%3C/text%3E%3C/svg%3E",
       format: 'Single Issue',
       sizeThickness: 1.0,
       copiesOwned: 2,
@@ -322,6 +323,18 @@ test.describe('Comic Detail Modal Large Character & Creator Overflow Handling', 
     // Pressing Escape closes only the Manage Cover popover, keeping the modal open
     await page.keyboard.press('Escape');
     await expect(coverMenu).toHaveCount(0);
+    await expect(modal).toBeVisible();
+
+    // 3b. Front-cover-only comics can open the up-close Showcase modal, and Escape closes only the Showcase
+    const showcaseBtn = modal.getByTestId('open-cover-showcase-btn');
+    await expect(showcaseBtn).toBeVisible();
+    await showcaseBtn.click();
+    const showcaseModal = page.getByTestId('full-art-showcase-modal');
+    await expect(showcaseModal).toBeVisible();
+    await expect(showcaseModal.getByText('Front Cover Showcase')).toBeVisible();
+    await expect(showcaseModal.getByRole('button', { name: /Full Spread/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(showcaseModal).toHaveCount(0);
     await expect(modal).toBeVisible();
 
     // 4. Creators & Role Contributions orders Writer and Penciller first (in Creators & Cast dossier tab)

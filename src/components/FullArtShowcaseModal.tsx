@@ -26,6 +26,7 @@ export interface FullArtShowcaseModalProps {
   comic: ComicBook | null;
   allComics?: ComicBook[];
   onSelectComic?: (comic: ComicBook) => void;
+  initialViewMode?: 'full' | 'split' | 'front';
 }
 
 export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
@@ -34,13 +35,17 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
   comic,
   allComics = [],
   onSelectComic,
+  initialViewMode,
 }) => {
+  const hasFullArt = Boolean(comic?.coverImageFull && comic.coverImageFull.trim());
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [showInfo, setShowInfo] = useState(true);
-  const [viewMode, setViewMode] = useState<'full' | 'split' | 'front'>('full');
+  const [viewMode, setViewMode] = useState<'full' | 'split' | 'front'>(() =>
+    hasFullArt ? (initialViewMode ?? 'full') : 'front'
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const modalContainerRef = useRef<HTMLDivElement>(null);
 
@@ -54,11 +59,12 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
     return fullArtComics.findIndex((c) => c.id === comic.id);
   }, [comic, fullArtComics]);
 
-  // Reset zoom & pan when comic changes
+  // Reset zoom, pan & initial view mode when comic or modal state changes
   useEffect(() => {
     setZoomLevel(1);
     setPanOffset({ x: 0, y: 0 });
-  }, [comic?.id]);
+    setViewMode(hasFullArt ? (initialViewMode ?? 'full') : 'front');
+  }, [comic?.id, isOpen, hasFullArt, initialViewMode]);
 
   // Handle Fullscreen change events
   useEffect(() => {
@@ -157,11 +163,12 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
     ? formatDriveImageUrl(fullArtRawUrl).replace(/=s\d+$/, '=s2400')
     : getComicCoverUrl(comic.coverImage);
 
-  const frontCoverUrl = getComicCoverUrl(comic.coverImage);
+  const frontCoverUrl = getComicCoverUrl(comic.coverImage).replace(/=s\d+$/, '=s2400');
 
   return (
     <div
       ref={modalContainerRef}
+      data-testid="full-art-showcase-modal"
       className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col select-none overflow-hidden"
     >
       {/* Top Floating Control Bar */}
@@ -179,9 +186,15 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
               <span className="text-purple-400 font-black text-sm sm:text-base">
                 #{comic.issueNumber}
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-800 text-[10px] font-bold text-purple-300">
-                <Sparkles className="w-2.5 h-2.5" /> Wraparound Art
-              </span>
+              {hasFullArt ? (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-800 text-[10px] font-bold text-purple-300">
+                  <Sparkles className="w-2.5 h-2.5" /> Wraparound Art
+                </span>
+              ) : (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-950/80 border border-indigo-800 text-[10px] font-bold text-indigo-300">
+                  <ImageIcon className="w-2.5 h-2.5" /> Front Cover
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-400 truncate">
               {comic.publisher} {comic.publicationYear ? `• ${comic.publicationYear}` : ''}
@@ -190,7 +203,8 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
           </div>
         </div>
 
-        {/* Center: View Mode Segmented Controls */}
+        {/* Center: View Mode Segmented Controls (only when full wraparound art exists) */}
+        {hasFullArt && (
         <div className="hidden md:flex items-center gap-1 bg-white/10 backdrop-blur-md p-1 rounded-xl border border-white/10 text-xs">
           <button
             type="button"
@@ -229,6 +243,7 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
             <span>Front Only</span>
           </button>
         </div>
+        )}
 
         {/* Right Action Icons */}
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -288,7 +303,7 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
 
           {/* Open Raw Full Image in New Tab */}
           <a
-            href={fullArtUrl}
+            href={hasFullArt && viewMode !== 'front' ? fullArtUrl : frontCoverUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="p-2 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl text-slate-300 hover:text-white transition-all cursor-pointer"
@@ -437,9 +452,9 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-purple-600/30 border border-purple-500/40 text-purple-300 text-[10px] font-extrabold uppercase tracking-wide">
-                  Artwork Showcase
+                  {hasFullArt ? 'Artwork Showcase' : 'Front Cover Showcase'}
                 </span>
-                {fullArtComics.length > 1 && (
+                {fullArtComics.length > 1 && currentIndex >= 0 && (
                   <span className="text-[10px] text-slate-400 font-medium">
                     Issue {currentIndex + 1} of {fullArtComics.length} in Archive
                   </span>
