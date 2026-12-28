@@ -299,7 +299,24 @@ test.describe('Comic Detail Modal Large Character & Creator Overflow Handling', 
     await manageCoverBtn.click();
     const coverMenu = modal.getByTestId('manage-cover-menu');
     await expect(coverMenu).toBeVisible();
-    await expect(coverMenu.getByRole('menuitem', { name: /Scan \/ Crop Cover/i })).toBeVisible();
+    const scanCropItem = coverMenu.getByRole('menuitem', { name: /Scan \/ Crop Cover/i });
+    await expect(scanCropItem).toBeVisible();
+
+    const heroOverflow = await modal.getByTestId('comic-dossier-hero').evaluate((el) => getComputedStyle(el).overflow);
+    expect(heroOverflow).toBe('visible');
+
+    const scanCropBox = await scanCropItem.boundingBox();
+    expect(scanCropBox).not.toBeNull();
+    expect(scanCropBox!.width).toBeGreaterThan(0);
+    expect(scanCropBox!.height).toBeGreaterThan(0);
+    const hitInView = await page.evaluate(
+      ({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return Boolean(hit && hit.closest('[data-testid="manage-cover-menu"]'));
+      },
+      { x: scanCropBox!.x + scanCropBox!.width / 2, y: scanCropBox!.y + scanCropBox!.height / 2 }
+    );
+    expect(hitInView).toBe(true);
 
     // Pressing Escape closes only the Manage Cover popover, keeping the modal open
     await page.keyboard.press('Escape');
@@ -331,6 +348,25 @@ test.describe('Comic Detail Modal Large Character & Creator Overflow Handling', 
     await expect(metadataGrid).toContainText('2');
 
     await modal.getByRole('button', { name: /Edit Values/i }).click();
+
+    // Manage Cover popover also stays unobstructed above the section below in Edit mode
+    await manageCoverBtn.click();
+    await expect(coverMenu).toBeVisible();
+    const editScanCropItem = coverMenu.getByRole('menuitem', { name: /Scan \/ Crop Cover/i });
+    await expect(editScanCropItem).toBeVisible();
+    const editScanCropBox = await editScanCropItem.boundingBox();
+    expect(editScanCropBox).not.toBeNull();
+    const hitInEdit = await page.evaluate(
+      ({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return Boolean(hit && hit.closest('[data-testid="manage-cover-menu"]'));
+      },
+      { x: editScanCropBox!.x + editScanCropBox!.width / 2, y: editScanCropBox!.y + editScanCropBox!.height / 2 }
+    );
+    expect(hitInEdit).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(coverMenu).toHaveCount(0);
+
     const copiesInput = modal.getByLabel('Copies Owned');
     await expect(copiesInput).toBeVisible();
     await expect(copiesInput).toHaveValue('2');

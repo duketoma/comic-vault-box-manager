@@ -870,7 +870,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
             return (
           <div
             data-testid="comic-dossier-hero"
-            className="relative overflow-hidden bg-slate-50 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row gap-5 sm:gap-6 items-center sm:items-start"
+            className={`relative ${showCoverMenu ? 'z-30' : ''} bg-slate-50 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 flex flex-col sm:flex-row gap-5 sm:gap-6 items-center sm:items-start`}
           >
             {/* Ambient Cover-Matched Blurred Backdrop */}
             {!isPlaceholderCover && (
@@ -896,7 +896,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
               <X className="w-5 h-5" />
             </button>
 
-            <div className={`relative z-10 flex flex-col items-center shrink-0 space-y-2 ${isViewingFull ? 'w-60 sm:w-72' : 'w-36 sm:w-40'}`}>
+            <div className={`relative ${showCoverMenu ? 'z-30' : 'z-10'} flex flex-col items-center shrink-0 space-y-2 ${isViewingFull ? 'w-60 sm:w-72' : 'w-36 sm:w-40'}`}>
               <div
                 className="relative group comic-tilt-wrapper rounded-xl overflow-hidden shadow-xl border border-slate-200/90 dark:border-white/15"
                 onPointerMove={(e) => {
