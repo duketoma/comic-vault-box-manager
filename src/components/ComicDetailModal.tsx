@@ -782,7 +782,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
               });
             }
             setCoverActionMessage(
-              `✓ Published compressed WebP (${(res.sizeBytes / 1024).toFixed(1)} KB) to Master Catalog!`
+              `✓ Published compressed ${targetSlot === 'full' ? 'Full / Back ' : 'Front '}WebP (${(res.sizeBytes / 1024).toFixed(1)} KB) to Master Catalog!`
             );
           } else {
             const res = await uploadComicCoverToStorage({
@@ -808,7 +808,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
               });
             }
             setCoverActionMessage(
-              `✓ Uploaded Personal Override (${(res.sizeBytes / 1024).toFixed(1)} KB) to Cloud Storage!`
+              `✓ Uploaded Personal ${targetSlot === 'full' ? 'Full / Back ' : 'Front '}Override (${(res.sizeBytes / 1024).toFixed(1)} KB) to Cloud Storage!`
             );
           }
           setTimeout(() => setCoverActionMessage(null), 5000);
@@ -1037,71 +1037,135 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                   <div
                     role="menu"
                     data-testid="manage-cover-menu"
-                    className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mt-1.5 min-w-full w-48 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 space-y-1"
+                    className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mt-1.5 min-w-full w-56 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5 space-y-1"
                   >
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
                         setShowCoverMenu(false);
-                        setCropperTargetField(heroViewMode === 'full' ? 'full' : 'front');
+                        setCropperTargetField('front');
                       }}
                       className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
-                      title="Add, replace, or perspective-crop this comic's cover image"
+                      title="Add, replace, or perspective-crop this comic's front cover image"
                     >
                       <Crop className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
                       <span>Scan / Crop Cover</span>
                     </button>
 
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowCoverMenu(false);
+                        setCropperTargetField('full');
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/60 transition-colors cursor-pointer whitespace-nowrap"
+                      title="Add, replace, or perspective-crop this comic's full wraparound / back cover image"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400 shrink-0" />
+                      <span>Scan / Crop Full / Back</span>
+                    </button>
+
                     {(isAdmin || isVip) && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={isUploadingCover}
-                        onClick={() => {
-                          setShowCoverMenu(false);
-                          handleUploadFileToCloud(isViewingFull ? 'full' : 'front', 'override');
-                        }}
-                        className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                        title="Upload a personal cover override to your private cloud storage slot"
-                      >
-                        <Upload className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                        <span>Upload Override</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isUploadingCover}
+                          onClick={() => {
+                            setShowCoverMenu(false);
+                            handleUploadFileToCloud('front', 'override');
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          title="Upload a personal front cover override to your private cloud storage slot"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>Upload Front Override</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isUploadingCover}
+                          onClick={() => {
+                            setShowCoverMenu(false);
+                            handleUploadFileToCloud('full', 'override');
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          title="Upload a personal full wraparound / back cover override to your private cloud storage slot"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>Upload Full / Back Override</span>
+                        </button>
+                      </>
                     )}
 
                     {isAdmin && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={isUploadingCover}
-                        onClick={() => {
-                          setShowCoverMenu(false);
-                          handleUploadFileToCloud(isViewingFull ? 'full' : 'front', 'master');
-                        }}
-                        className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                        title="Compress & publish a local image file to Firebase Storage Master Catalog while keeping your personal override"
-                      >
-                        <Cloud className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        <span>Publish Master WebP</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="publish-master-front-btn"
+                          disabled={isUploadingCover}
+                          onClick={() => {
+                            setShowCoverMenu(false);
+                            handleUploadFileToCloud('front', 'master');
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          title="Compress & publish a front cover image to Firebase Storage Master Catalog while keeping your personal override"
+                        >
+                          <Cloud className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span>Publish Master Front WebP</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="publish-master-full-btn"
+                          disabled={isUploadingCover}
+                          onClick={() => {
+                            setShowCoverMenu(false);
+                            handleUploadFileToCloud('full', 'master');
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          title="Compress & publish a full wraparound / back cover image to Firebase Storage Master Catalog while keeping your personal override"
+                        >
+                          <Cloud className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span>Publish Master Full / Back WebP</span>
+                        </button>
+                      </>
                     )}
 
                     {!isAdmin && isVip && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={isUploadingCover}
-                        onClick={() => {
-                          setShowCoverMenu(false);
-                          handleUploadFileToCloud(isViewingFull ? 'full' : 'front', 'proposal');
-                        }}
-                        className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                        title="Propose a high-res cover upgrade to the shared Master Catalog (Community Voting)"
-                      >
-                        <Vote className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                        <span>Propose Master</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isUploadingCover}
+                          onClick={() => {
+                            setShowCoverMenu(false);
+                            handleUploadFileToCloud('front', 'proposal');
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          title="Propose a high-res front cover upgrade to the shared Master Catalog (Community Voting)"
+                        >
+                          <Vote className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                          <span>Propose Master Front</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isUploadingCover}
+                          onClick={() => {
+                            setShowCoverMenu(false);
+                            handleUploadFileToCloud('full', 'proposal');
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-2 text-left text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          title="Propose a full wraparound / back cover upgrade to the shared Master Catalog (Community Voting)"
+                        >
+                          <Vote className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                          <span>Propose Master Full / Back</span>
+                        </button>
+                      </>
                     )}
 
                     {isUsingPersonalOverride && Boolean(activeMasterUrl) && (
@@ -1550,7 +1614,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       <ImageIcon className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
                       Cover Image URL or Google Drive Share Link
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                       <button
                         type="button"
                         onClick={() => setCropperTargetField('front')}
@@ -1559,6 +1623,18 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                         <Crop className="w-3.5 h-3.5" />
                         <span>Scan / Crop Front Cover</span>
                       </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isUploadingCover}
+                          onClick={() => handleUploadFileToCloud('front', 'master')}
+                          className="text-[11px] text-indigo-700 dark:text-indigo-300 hover:underline font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Compress & publish a front cover image to Firebase Storage Master Catalog"
+                        >
+                          <Cloud className="w-3.5 h-3.5" />
+                          <span>Publish Master WebP</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setCoverImage('NoImage.webp')}
@@ -1607,7 +1683,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                       Full Wraparound Art URL (Front + Back Cover Spread)
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                       <button
                         type="button"
                         onClick={() => setCropperTargetField('full')}
@@ -1616,6 +1692,18 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                         <Crop className="w-3.5 h-3.5" />
                         <span>Scan / Crop Full Spread</span>
                       </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isUploadingCover}
+                          onClick={() => handleUploadFileToCloud('full', 'master')}
+                          className="text-[11px] text-indigo-700 dark:text-indigo-300 hover:underline font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Compress & publish a full wraparound / back cover image to Firebase Storage Master Catalog"
+                        >
+                          <Cloud className="w-3.5 h-3.5" />
+                          <span>Publish Master Full WebP</span>
+                        </button>
+                      )}
                       {coverImageFull && (
                         <button
                           type="button"
@@ -2192,16 +2280,30 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Front Cover</span>
-                    <button
-                      type="button"
-                      onClick={() => setCropperTargetField('front')}
-                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Crop className="w-3 h-3" />
-                      <span>Scan / Crop</span>
-                    </button>
+                    <div className="flex items-center gap-2.5">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isUploadingCover}
+                          onClick={() => handleUploadFileToCloud('front', 'master')}
+                          className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Compress & publish a front cover image to Firebase Storage Master Catalog"
+                        >
+                          <Cloud className="w-3 h-3" />
+                          <span>Publish Master</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setCropperTargetField('front')}
+                        className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Crop className="w-3 h-3" />
+                        <span>Scan / Crop</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="aspect-[2/3] max-h-72 mx-auto rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900/20 shadow-md">
                     <img
@@ -2215,19 +2317,33 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-2.5 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5" />
                       <span>Full Wraparound Art</span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setCropperTargetField('full')}
-                      className="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Crop className="w-3 h-3" />
-                      <span>Scan / Crop</span>
-                    </button>
+                    <div className="flex items-center gap-2.5">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isUploadingCover}
+                          onClick={() => handleUploadFileToCloud('full', 'master')}
+                          className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Compress & publish a full wraparound / back cover image to Firebase Storage Master Catalog"
+                        >
+                          <Cloud className="w-3 h-3" />
+                          <span>Publish Master</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setCropperTargetField('full')}
+                        className="text-[11px] font-bold text-purple-600 dark:text-purple-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Crop className="w-3 h-3" />
+                        <span>Scan / Crop</span>
+                      </button>
+                    </div>
                   </div>
                   {(coverImageFull || comic.coverImageFull) ? (
                     <div className="space-y-2">
@@ -2254,6 +2370,30 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <div className="flex-1 min-h-[160px] flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-500 dark:text-slate-400 gap-2">
                       <ImageIcon className="w-6 h-6 opacity-50" />
                       <span>No wraparound spread saved yet.</span>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isUploadingCover}
+                          onClick={() => handleUploadFileToCloud('full', 'master')}
+                          className="mt-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          title="Compress & publish a full wraparound / back cover image to Firebase Storage Master Catalog"
+                        >
+                          <Cloud className="w-3.5 h-3.5" />
+                          <span>Publish Master Full / Back WebP</span>
+                        </button>
+                      )}
+                      {!isAdmin && isVip && (
+                        <button
+                          type="button"
+                          disabled={isUploadingCover}
+                          onClick={() => handleUploadFileToCloud('full', 'proposal')}
+                          className="mt-1 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          title="Propose a full wraparound / back cover upgrade to the shared Master Catalog (Community Voting)"
+                        >
+                          <Vote className="w-3.5 h-3.5" />
+                          <span>Propose Master Full / Back</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

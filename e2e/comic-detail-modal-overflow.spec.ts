@@ -301,6 +301,7 @@ test.describe('Comic Detail Modal Large Character & Creator Overflow Handling', 
     await expect(coverMenu).toBeVisible();
     const scanCropItem = coverMenu.getByRole('menuitem', { name: /Scan \/ Crop Cover/i });
     await expect(scanCropItem).toBeVisible();
+    await expect(coverMenu.getByRole('menuitem', { name: /Scan \/ Crop Full \/ Back/i })).toBeVisible();
 
     const heroOverflow = await modal.getByTestId('comic-dossier-hero').evaluate((el) => getComputedStyle(el).overflow);
     expect(heroOverflow).toBe('visible');
