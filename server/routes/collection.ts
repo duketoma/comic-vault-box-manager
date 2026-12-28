@@ -4,6 +4,10 @@ import { isSampleComicId, isE2ETestComicId, isE2ETestComicRecord } from '../../s
 import { sortComicsByBoxOrder } from '../../src/utils/comicSortUtils';
 import { clampBoxCapacity, normalizeBoxType } from '../../src/utils/boxUtils';
 import { getFirestoreDb, isFirestoreConfigured } from '../firebaseAdmin.ts';
+import {
+  splitComicIntoMasterAndUserInstance,
+  isFirebaseStorageUrl,
+} from '../services/firestoreMigrationTransform';
 import { optionalAuth } from '../middleware/auth.ts';
 import { quotaMiddleware } from '../middleware/quota.ts';
 import {
@@ -41,6 +45,23 @@ function ensurePostgresPool(res: express.Response): boolean {
     return false;
   }
   return true;
+}
+
+function buildAdminMasterComicMergePayload(
+  comic: Record<string, any>,
+  uid: string,
+  nowIso: string
+): Record<string, any> {
+  const { masterComic } = splitComicIntoMasterAndUserInstance(comic, uid, nowIso);
+  const { createdAt: _createdAt, coverImage, coverImageFull, ...rest } = masterComic;
+  const payload: Record<string, any> = { ...rest, updatedAt: nowIso };
+  if (isFirebaseStorageUrl(coverImage)) {
+    payload.coverImage = coverImage;
+  }
+  if (isFirebaseStorageUrl(coverImageFull)) {
+    payload.coverImageFull = coverImageFull;
+  }
+  return payload;
 }
 
 function normalizeServerComicPayload(comic: Record<string, any>): Record<string, any> {
@@ -408,6 +429,14 @@ collectionRouter.put('/api/comics/:id', async (req, res) => {
     const batch = db.batch();
     batch.set(comicDocRef, payload, { merge: true });
     batch.delete(tombstoneRef); // Clear deletion tombstone on upsert
+    if (req.user!.role === 'admin') {
+      const masterRef = db.collection('master_comics').doc(req.params.id);
+      batch.set(
+        masterRef,
+        buildAdminMasterComicMergePayload(payload, uid, payload.updatedAt),
+        { merge: true }
+      );
+    }
     await batch.commit();
 
     res.sendStatus(204);
@@ -514,14 +543,26 @@ collectionRouter.put('/api/comics', async (req, res) => {
     const newIdSet = new Set(validComics.map((c: any) => String(c.id)));
 
     // Batch operations in chunks of 200
-    for (let offset = 0; offset < validComics.length; offset += 200) {
-      const chunk = validComics.slice(offset, offset + 200);
+    const isAdmin = req.user!.role === 'admin';
+    const chunkSize = isAdmin ? 150 : 200;
+
+    for (let offset = 0; offset < validComics.length; offset += chunkSize) {
+      const chunk = validComics.slice(offset, offset + chunkSize);
       const batch = db.batch();
       for (const comic of chunk) {
         const docRef = userRef.collection('comics').doc(comic.id);
         const tombRef = userRef.collection('deleted_records').doc(`comic_${comic.id}`);
-        batch.set(docRef, { ...comic, updatedAt: nowIso }, { merge: true });
+        const payload = { ...comic, updatedAt: nowIso };
+        batch.set(docRef, payload, { merge: true });
         batch.delete(tombRef);
+        if (isAdmin) {
+          const masterRef = db.collection('master_comics').doc(comic.id);
+          batch.set(
+            masterRef,
+            buildAdminMasterComicMergePayload(payload, uid, nowIso),
+            { merge: true }
+          );
+        }
       }
       await batch.commit();
     }
@@ -589,14 +630,26 @@ collectionRouter.post('/api/comics/batch', async (req, res) => {
       .map(normalizeServerComicPayload);
     const nowIso = new Date().toISOString();
 
-    for (let offset = 0; offset < validComics.length; offset += 200) {
-      const chunk = validComics.slice(offset, offset + 200);
+    const isAdmin = req.user!.role === 'admin';
+    const chunkSize = isAdmin ? 150 : 200;
+
+    for (let offset = 0; offset < validComics.length; offset += chunkSize) {
+      const chunk = validComics.slice(offset, offset + chunkSize);
       const batch = db.batch();
       for (const comic of chunk) {
         const docRef = userRef.collection('comics').doc(comic.id);
         const tombRef = userRef.collection('deleted_records').doc(`comic_${comic.id}`);
-        batch.set(docRef, { ...comic, updatedAt: nowIso }, { merge: true });
+        const payload = { ...comic, updatedAt: nowIso };
+        batch.set(docRef, payload, { merge: true });
         batch.delete(tombRef);
+        if (isAdmin) {
+          const masterRef = db.collection('master_comics').doc(comic.id);
+          batch.set(
+            masterRef,
+            buildAdminMasterComicMergePayload(payload, uid, nowIso),
+            { merge: true }
+          );
+        }
       }
       await batch.commit();
     }
@@ -1238,6 +1291,14 @@ collectionRouter.post('/api/sync', async (req, res) => {
             const batch = db.batch();
             batch.set(comicRef, comicToSave, { merge: true });
             batch.delete(tombRef);
+            if (req.user!.role === 'admin') {
+              const masterRef = db.collection('master_comics').doc(comicId);
+              batch.set(
+                masterRef,
+                buildAdminMasterComicMergePayload(comicToSave, uid, nowIso),
+                { merge: true }
+              );
+            }
             await batch.commit();
             pushedCount++;
           }
