@@ -25,6 +25,7 @@ import {
   addBoxStackToScene,
   setupAnimationLoop,
   handleWindowResize,
+  disposeObjectTree,
   disposeScene,
   createRaycaster,
   getNormalizedCoordinates,
@@ -53,6 +54,7 @@ import {
 } from 'lucide-react';
 import { createComicPuller, ComicPuller } from '../utils/comic-puller';
 import { preloadComicTextures, clearTextureCache } from '../utils/three-textures';
+import { LongboxFlipView } from './LongboxFlipView';
 
 export interface Box3DVisualizerProps {
   box: StorageBox;
@@ -104,6 +106,8 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
   const [isComicPulled, setIsComicPulled] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [sceneReadyNonce, setSceneReadyNonce] = useState(0);
   const [lightingMood, setLightingMood] = useState<VaultLightingMood>('warm');
   const [activePreset, setActivePreset] = useState<CameraPreset>('table');
   const [flipMode, setFlipMode] = useState<'peek' | 'lift'>('peek');
@@ -113,23 +117,92 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
   const pullerRef = useRef<ComicPuller>(createComicPuller());
 
   /**
-   * Initialize Three.js scene and build box geometry
+   * Effect A: Initialize the Three.js WebGLRenderer & animation loop ONCE per mount (or Retry).
+   * Reusing the same renderer avoids exhausting/corrupting the WebGL context on the same canvas
+   * when `box` or `comics` updates.
    */
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setError('WebGL graphics context was lost. Click Retry to restore the 3D view.');
+      setIsLoading(false);
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+
     try {
       setIsLoading(true);
       setError(null);
 
-      // Preload comic textures asynchronously in background
-      preloadComicTextures(comics);
-
-      // Initialize scene context (camera, renderer, controls, lights, fog)
       const sceneContext = initializeScene(canvas, lightingMood);
       sceneContextRef.current = sceneContext;
       raycasterRef.current = createRaycaster();
+
+      const stopAnimation = setupAnimationLoop(sceneContext, (delta: number) => {
+        pullerRef.current?.update(delta);
+        stepShortboxFlipParting(comicMeshesRef.current, dividerGroupsRef.current, delta);
+      });
+      cleanupRef.current = stopAnimation;
+
+      setSceneReadyNonce((n) => n + 1);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to initialize 3D viewer';
+      setError(message);
+      console.error('Box3DVisualizer init error:', err);
+      setIsLoading(false);
+    }
+
+    return () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+      if (cleanupRef.current) {
+        cleanupRef.current();
+        cleanupRef.current = null;
+      }
+      if (activeBoxGroupRef.current) {
+        disposeObjectTree(activeBoxGroupRef.current);
+        activeBoxGroupRef.current = null;
+      }
+      if (roomHandlesRef.current?.group) {
+        disposeObjectTree(roomHandlesRef.current.group);
+        roomHandlesRef.current = null;
+      }
+      if (sceneContextRef.current) {
+        disposeScene(sceneContextRef.current);
+        sceneContextRef.current = null;
+      }
+      clearTextureCache();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryNonce]);
+
+  /**
+   * Effect B: Build / rebuild box & Vault Room geometry whenever box or comics change,
+   * reusing the active WebGLRenderer.
+   */
+  useEffect(() => {
+    const sceneContext = sceneContextRef.current;
+    if (!sceneContext) return;
+
+    try {
+      setIsLoading(true);
+
+      // Tear down previous box and room subtrees cleanly without touching the renderer/lights
+      if (activeBoxGroupRef.current) {
+        disposeObjectTree(activeBoxGroupRef.current);
+        activeBoxGroupRef.current = null;
+      }
+      if (roomHandlesRef.current?.group) {
+        disposeObjectTree(roomHandlesRef.current.group);
+        roomHandlesRef.current = null;
+      }
+      hoveredShelfMeshRef.current = null;
+      previousHighlightRef.current = null;
+
+      // Preload comic textures asynchronously in background
+      preloadComicTextures(comics);
 
       // Build box stack geometry from comics
       const boxStack = createBoxStack(box, comics, highlightedComicId);
@@ -180,36 +253,19 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
       sceneContext.controls.target.set(0, 0.3, -1.0);
       sceneContext.controls.update();
 
-      // Setup animation loop (comic puller + shortbox finger-flip parting for comics & dividers)
-      const stopAnimation = setupAnimationLoop(sceneContext, (delta: number) => {
-        pullerRef.current?.update(delta);
-        stepShortboxFlipParting(comicMeshesRef.current, dividerGroupsRef.current, delta);
-      });
-      cleanupRef.current = stopAnimation;
-
       setSelectedComicId(null);
       setIsComicPulled(false);
       setHoveredShelfBox(null);
       setActivePreset('table');
       setIsLoading(false);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to initialize 3D viewer';
+      const message = err instanceof Error ? err.message : 'Failed to build 3D box scene';
       setError(message);
-      console.error('Box3DVisualizer init error:', err);
+      console.error('Box3DVisualizer geometry error:', err);
       setIsLoading(false);
     }
-
-    // Cleanup on unmount
-    return () => {
-      if (cleanupRef.current) {
-        cleanupRef.current();
-      }
-      if (sceneContextRef.current) {
-        disposeScene(sceneContextRef.current);
-      }
-      clearTextureCache();
-    };
-  }, [box, comics]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [box, comics, sceneReadyNonce]);
 
   /**
    * Handle canvas resize (observe outer flex container + react immediately to Full Screen toggle)
@@ -570,17 +626,67 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
 
   if (error) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-slate-50 dark:bg-slate-900 p-6">
-        <div className="text-center max-w-md">
-          <p className="text-red-600 dark:text-red-400 font-semibold mb-2 text-lg">Failed to initialize 3D view</p>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">{error}</p>
-          {onClose && (
+      <div className="w-full h-full flex flex-col bg-slate-100 dark:bg-slate-950 select-none overflow-hidden">
+        <div
+          data-testid="box3d-webgl-fallback-banner"
+          className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800/70 flex flex-wrap items-center justify-between gap-3 shrink-0"
+        >
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-amber-950 dark:text-amber-100">
+              3D WebGL view unavailable in this browser — showing interactive 2.5D Box Flip view
+            </p>
+            <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 truncate">
+              {error} • Enable Graphics / Hardware Acceleration in browser settings for full 3D WebGL.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={onClose}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-md text-sm cursor-pointer"
+              type="button"
+              onClick={() => {
+                setError(null);
+                setIsLoading(true);
+                setRetryNonce((n) => n + 1);
+              }}
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors"
             >
-              Close
+              Retry 3D WebGL
             </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Close
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4">
+          {comics.length === 0 ? (
+            <div className="h-full flex items-center justify-center">
+              <div className="text-center max-w-sm p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <Boxes className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  This box is empty.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Assign comics to see them here.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <LongboxFlipView
+              comics={comics}
+              boxes={allBoxes.length > 0 ? allBoxes : [box]}
+              onSelectComic={(c) => {
+                setSelectedComicId(c.id);
+                onSelectComic?.(c);
+              }}
+              onQuickStatusChange={() => {}}
+              onOpenFullArt={onViewFullArt}
+            />
           )}
         </div>
       </div>
@@ -747,6 +853,7 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
         )}
 
         <canvas
+          key={retryNonce}
           ref={canvasRef}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}

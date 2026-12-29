@@ -7,6 +7,8 @@ export interface AuthContextValue {
   firebaseUser: User | null;
   userProfile: UserProfileResponse;
   isLoading: boolean;
+  isAuthenticated: boolean;
+  authRequired: boolean;
   isAdmin: boolean;
   isVip: boolean;
   vipTier: 'free' | 'collector' | 'archivist';
@@ -15,13 +17,13 @@ export interface AuthContextValue {
   refreshProfile: () => Promise<void>;
 }
 
-const DEFAULT_PROFILE: UserProfileResponse = {
-  uid: 'admin-primary',
-  email: 'admin@comicvault.local',
-  displayName: 'Creator Admin',
+const GUEST_PROFILE: UserProfileResponse = {
+  uid: 'guest',
+  email: '',
+  displayName: 'Guest (Not Signed In)',
   avatarUrl: null,
-  role: 'admin',
-  vipTier: 'archivist',
+  role: 'user',
+  vipTier: 'free',
   isBannedFromProposals: false,
   storageBytesUsed: 0,
   dailyUsage: {
@@ -33,11 +35,13 @@ const DEFAULT_PROFILE: UserProfileResponse = {
 
 const AuthContext = createContext<AuthContextValue>({
   firebaseUser: null,
-  userProfile: DEFAULT_PROFILE,
+  userProfile: GUEST_PROFILE,
   isLoading: false,
-  isAdmin: true,
-  isVip: true,
-  vipTier: 'archivist',
+  isAuthenticated: false,
+  authRequired: false,
+  isAdmin: false,
+  isVip: false,
+  vipTier: 'free',
   signInWithGoogle: async () => {},
   signOutUser: async () => {},
   refreshProfile: async () => {},
@@ -45,17 +49,23 @@ const AuthContext = createContext<AuthContextValue>({
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [userProfile, setUserProfile] = useState<UserProfileResponse>(DEFAULT_PROFILE);
+  const [userProfile, setUserProfile] = useState<UserProfileResponse>(GUEST_PROFILE);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [authRequired, setAuthRequired] = useState<boolean>(false);
 
   const refreshProfile = useCallback(async () => {
     try {
       const profile = await fetchCurrentUserProfile();
       if (profile && profile.uid) {
         setUserProfile(profile);
+        setAuthRequired(false);
       }
-    } catch {
-      // Keep existing or default fallback profile in offline mode
+    } catch (err: any) {
+      if (err?.status === 401) {
+        setUserProfile(GUEST_PROFILE);
+        setAuthRequired(true);
+      }
+      // Otherwise (offline / network error), keep existing profile without elevating to admin
     }
   }, []);
 
@@ -89,6 +99,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         firebaseUser,
         userProfile,
         isLoading,
+        isAuthenticated: Boolean(firebaseUser),
+        authRequired,
         isAdmin,
         isVip,
         vipTier: userProfile.vipTier,

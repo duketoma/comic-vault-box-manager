@@ -8,7 +8,9 @@ import { BoxManager } from './components/BoxManager';
 import { WishlistShoppingList } from './components/WishlistShoppingList';
 import { AddAndScanModal } from './components/AddAndScanModal';
 import { ComicDetailModal } from './components/ComicDetailModal';
+import { AuthModal } from './components/AuthModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { LogIn, X } from 'lucide-react';
 import {
   ComicActionBurstItem,
   ComicActionBurstOverlay,
@@ -20,8 +22,10 @@ import {
   UiStylePreferences,
 } from './utils/uiThemeConfig';
 import {
+  clearLocalUserDataForAccountSwitch,
   deleteLocalBoxAndEnqueue,
   deleteLocalComicAndEnqueue,
+  getLocalActiveUserId,
   loadCachedPublishers,
   loadLocalSnapshot,
   LocalDbSnapshot,
@@ -33,6 +37,7 @@ import {
   saveLocalComicAndEnqueue,
   saveLocalComicsBatchAndEnqueue,
   setLastSyncTimestamp,
+  setLocalActiveUserId,
   SyncMutation,
   normalizeLocalComic,
 } from './services/localDbService';
@@ -214,7 +219,17 @@ export default function App() {
   const [isServerModalOpen, setIsServerModalOpen] = useState<boolean>(false);
   const [isVotingModalOpen, setIsVotingModalOpen] = useState<boolean>(false);
   const [isAdminPortalOpen, setIsAdminPortalOpen] = useState<boolean>(false);
-  const { isAdmin, firebaseUser } = useAuth();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isAuthBannerDismissed, setIsAuthBannerDismissed] = useState<boolean>(false);
+  const {
+    isAdmin,
+    firebaseUser,
+    userProfile,
+    isLoading: isAuthLoading,
+    authRequired,
+    signInWithGoogle,
+  } = useAuth();
+  const prevAuthUidRef = useRef<string | null | undefined>(undefined);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatusState>({
     connectionState: 'online',
@@ -344,7 +359,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [syncToast]);
 
-  const refreshCollectionData = useCallback(() => {
+  const refreshCollectionData = useCallback((isAccountSwitch = false) => {
     if (comicsRef.current.length === 0) {
       setIsLoadingCollection(true);
     }
@@ -353,6 +368,9 @@ export default function App() {
         if (storedBoxes.length > 0) {
           setBoxes(storedBoxes);
           void putLocalBoxesDirect(storedBoxes);
+        } else if (isAccountSwitch) {
+          setBoxes(DEFAULT_BOXES);
+          void putLocalBoxesDirect(DEFAULT_BOXES);
         }
         if (storedSeriesTotals && storedSeriesTotals.length > 0) setSeriesTotals(storedSeriesTotals);
         if (storedCreatorTypes && storedCreatorTypes.length > 0) setCreatorTypes(storedCreatorTypes);
@@ -362,6 +380,9 @@ export default function App() {
             .map(normalizeLocalComic);
           setComics(clean);
           void putLocalComicsDirect(clean);
+        } else if (isAccountSwitch || Boolean(firebaseUser)) {
+          setComics([]);
+          void putLocalComicsDirect([], { allowEmpty: true });
         } else if (storedBoxes.length === 0) {
           saveBoxes(boxesRef.current).catch(() => {});
         }
@@ -375,7 +396,7 @@ export default function App() {
       .finally(() => {
         setIsLoadingCollection(false);
       });
-  }, []);
+  }, [firebaseUser]);
 
   const refreshPublishers = useCallback(() => {
     return fetchPublishers()
@@ -421,13 +442,56 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 1b. Re-hydrate from backend once Firebase Auth session finishes restoring (critical for cloud hosting)
+  // 1b. Re-hydrate from backend once Firebase Auth session finishes restoring or switches accounts
   useEffect(() => {
-    if (firebaseUser?.uid) {
-      void refreshCollectionData();
-      void refreshPublishers();
-    }
-  }, [firebaseUser?.uid, refreshCollectionData, refreshPublishers]);
+    const currentUid = firebaseUser?.uid ?? null;
+    let cancelled = false;
+
+    const runAccountSync = async () => {
+      if (prevAuthUidRef.current === undefined) {
+        prevAuthUidRef.current = currentUid;
+        if (!currentUid) return;
+
+        const cachedUid = await getLocalActiveUserId();
+        if (cancelled) return;
+
+        if ((cachedUid && cachedUid !== currentUid) || (cachedUid === null && comicsRef.current.length > 0)) {
+          await clearLocalUserDataForAccountSwitch(currentUid);
+          if (cancelled) return;
+          setComics([]);
+          setBoxes(DEFAULT_BOXES);
+          setSelectedComic(null);
+          updateOutboxStatus([]);
+        } else {
+          await setLocalActiveUserId(currentUid);
+        }
+        if (cancelled) return;
+        await refreshCollectionData(true);
+        void refreshPublishers();
+        return;
+      }
+
+      if (prevAuthUidRef.current !== currentUid) {
+        prevAuthUidRef.current = currentUid;
+        setIsAuthBannerDismissed(false);
+        await clearLocalUserDataForAccountSwitch(currentUid);
+        if (cancelled) return;
+        setComics([]);
+        setBoxes(DEFAULT_BOXES);
+        setSelectedComic(null);
+        updateOutboxStatus([]);
+        if (currentUid) {
+          await refreshCollectionData(true);
+          void refreshPublishers();
+        }
+      }
+    };
+
+    void runAccountSync();
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser?.uid, refreshCollectionData, refreshPublishers, updateOutboxStatus]);
 
   // 2. Auto-sync when returning to Wi-Fi / online or unlocking mobile screen
   useEffect(() => {
@@ -995,6 +1059,10 @@ export default function App() {
         onOpenDataManagementModal={() => setIsDataModalOpen(true)}
         onOpenCommunityVoting={() => setIsVotingModalOpen(true)}
         onOpenAdminPortal={isAdmin ? () => setIsAdminPortalOpen(true) : undefined}
+        onOpenAuthModal={() => setIsAuthModalOpen(true)}
+        isAuthenticated={Boolean(firebaseUser)}
+        userDisplayName={firebaseUser?.displayName || userProfile.displayName}
+        userAvatarUrl={firebaseUser?.photoURL || userProfile.avatarUrl}
         totalComicsCount={totalComicsCount}
         totalThicknessUnits={totalThicknessUnits}
         fullRunsCount={seriesOverviewSummary.completeRuns}
@@ -1011,6 +1079,47 @@ export default function App() {
           void triggerSync();
         }}
       />
+
+      {!isAuthLoading && !firebaseUser && authRequired && !isAuthBannerDismissed && (
+        <div
+          data-testid="guest-signin-banner"
+          className="bg-indigo-50 dark:bg-indigo-950/60 border-b border-indigo-200 dark:border-indigo-900/70 py-2.5 text-xs text-indigo-950 dark:text-indigo-100 shadow-xs"
+        >
+          <div className="vault-container px-4 sm:px-6 lg:px-8 2xl:px-10 4xl:px-12 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-bold shrink-0 bg-indigo-600 text-white px-2 py-0.5 rounded text-[10px] uppercase tracking-wider">
+                Guest Mode
+              </span>
+              <span className="leading-snug">
+                <strong>Sign in to save your collection permanently.</strong> You&apos;re browsing in temporary guest mode. Sign in with Google to create your personal cloud vault and sync across devices.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  void signInWithGoogle().catch(() => {
+                    setIsAuthModalOpen(true);
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In with Google</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAuthBannerDismissed(true)}
+                aria-label="Dismiss sign-in banner"
+                title="Dismiss"
+                className="p-1 rounded-md text-indigo-500 hover:text-indigo-800 dark:hover:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {syncToast && (
         <div className="bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-200 dark:border-emerald-900/60 py-2 text-xs text-emerald-900 dark:text-emerald-200 shadow-xs">
@@ -1210,6 +1319,15 @@ export default function App() {
         onOpenGenerateWishlist={handleOpenGenerateWishlistModal}
       />
 
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onAuthChanged={() => {
+          void refreshCollectionData(true);
+          void refreshPublishers();
+        }}
+      />
+
       <React.Suspense fallback={null}>
         {isGenerateWishlistModalOpen && (
           <GenerateSeriesWishlistModal
@@ -1272,7 +1390,7 @@ export default function App() {
           <ServerSettingsModal
             isOpen={isServerModalOpen}
             onClose={() => setIsServerModalOpen(false)}
-            onSaved={refreshCollectionData}
+            onSaved={() => void refreshCollectionData()}
             syncStatus={syncStatus}
             onSyncNow={async (opts) => {
               await triggerSync(opts);

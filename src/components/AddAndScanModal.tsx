@@ -11,10 +11,22 @@ import {
   COMIC_CONDITIONS
 } from '../types';
 import { lookupComicValuation } from '../services/postgresService';
-import { extractDriveFileId } from '../utils/imageUtils';
+import { loadMasterCatalogSnapshot, MasterCatalogSnapshot } from '../services/masterCatalogService';
+import { submitProposal } from '../services/proposalClientService';
+import { useAuth } from '../context/AuthContext';
+import { extractDriveFileId, getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import { sortBoxes } from '../utils/boxUtils';
 import { MONTH_NAMES, formatIsoComicDate } from '../utils/dateUtils';
 import { formatComicFullTitle } from '../utils/comicSortUtils';
+import {
+  buildMasterSeriesIndex,
+  buildUserComicFromMaster,
+  extractBaseSeriesTitle,
+  findMasterComicMatches,
+  findMasterSeriesMatches,
+  getMasterIssuesForSeries,
+  MasterSeriesSummary,
+} from '../utils/masterCatalogMatch';
 const CoverScannerCropper = React.lazy(() => import('./CoverScannerCropper').then(m => ({ default: m.CoverScannerCropper })));
 import { CoverOcrResult } from '../utils/coverOcrService';
 import { 
@@ -30,7 +42,12 @@ import {
   Cloud,
   Info,
   Bookmark,
-  Check
+  Check,
+  Lock,
+  Unlink,
+  Database,
+  Vote,
+  Crown
 } from 'lucide-react';
 
 interface AddAndScanModalProps {
@@ -56,14 +73,35 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
   initialScanMode = false,
   onOpenGenerateWishlist,
 }) => {
+  const { isAdmin, vipTier, userProfile } = useAuth();
+  const canProposeNewComic = !isAdmin && vipTier === 'archivist' && !userProfile.isBannedFromProposals;
+
   const [activeMode, setActiveMode] = useState<'scan' | 'manual'>(initialScanMode ? 'scan' : 'manual');
   const [hasAppliedCrop, setHasAppliedCrop] = useState<boolean>(false);
+  const [masterSnapshot, setMasterSnapshot] = useState<MasterCatalogSnapshot | null>(null);
+  const [linkedMasterComic, setLinkedMasterComic] = useState<ComicBook | null>(null);
+  const [submitToCommunityVoting, setSubmitToCommunityVoting] = useState<boolean>(false);
+  const [proposalReason, setProposalReason] = useState<string>('');
+  const [proposalStatusMsg, setProposalStatusMsg] = useState<string | null>(null);
 
-  // Sync mode when modal opens
+  // Sync mode & load Master Catalog snapshot when modal opens
   useEffect(() => {
     if (isOpen) {
       setActiveMode(initialScanMode ? 'scan' : 'manual');
       setHasAppliedCrop(false);
+      setLinkedMasterComic(null);
+      setSubmitToCommunityVoting(false);
+      setProposalReason('');
+      setProposalStatusMsg(null);
+      let active = true;
+      loadMasterCatalogSnapshot()
+        .then((snap) => {
+          if (active) setMasterSnapshot(snap);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
   }, [isOpen, initialScanMode]);
 
@@ -120,8 +158,44 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     }) || null;
   }, [title, issueNumber, publisher, existingComics]);
 
+  const masterSeriesIndex = useMemo(() => {
+    const combinedTotals = [...(masterSnapshot?.seriesTotals || []), ...(seriesTotals || [])];
+    return buildMasterSeriesIndex(masterSnapshot?.comics || [], combinedTotals);
+  }, [masterSnapshot, seriesTotals]);
+
+  const masterSeriesMatch = useMemo(() => {
+    if (linkedMasterComic) return { exactMatch: null, similarMatches: [] };
+    return findMasterSeriesMatches(seriesName || title, masterSeriesIndex);
+  }, [linkedMasterComic, seriesName, title, masterSeriesIndex]);
+
+  const masterComicMatch = useMemo(() => {
+    if (duplicateMatch || linkedMasterComic) return { exactMatch: null, candidateMatches: [] };
+    return findMasterComicMatches(
+      { seriesName, title, issueNumber, volume, publisher },
+      masterSnapshot?.comics || []
+    );
+  }, [duplicateMatch, linkedMasterComic, seriesName, title, issueNumber, volume, publisher, masterSnapshot]);
+
+  const seriesMasterIssues = useMemo(() => {
+    if (!seriesName.trim()) return [];
+    return getMasterIssuesForSeries(seriesName, masterSnapshot?.comics || []);
+  }, [seriesName, masterSnapshot]);
+
+  const isMasterFieldsLocked = !isAdmin && Boolean(linkedMasterComic);
+
   const availableSeriesOptions = useMemo(() => {
     const sSet = new Set<string>();
+    if (masterSnapshot?.seriesTotals && Array.isArray(masterSnapshot.seriesTotals)) {
+      masterSnapshot.seriesTotals.forEach((st) => {
+        if (st.seriesName && st.seriesName.trim()) sSet.add(st.seriesName.trim());
+      });
+    }
+    if (masterSnapshot?.comics && Array.isArray(masterSnapshot.comics)) {
+      masterSnapshot.comics.forEach((c) => {
+        if (c.seriesName && c.seriesName.trim()) sSet.add(c.seriesName.trim());
+        else if (c.title && c.title.trim()) sSet.add(c.title.trim());
+      });
+    }
     if (seriesTotals && Array.isArray(seriesTotals)) {
       seriesTotals.forEach((st) => {
         if (st.seriesName && st.seriesName.trim()) sSet.add(st.seriesName.trim());
@@ -134,7 +208,44 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       });
     }
     return Array.from(sSet).sort((a, b) => a.localeCompare(b));
-  }, [seriesTotals, existingComics]);
+  }, [masterSnapshot, seriesTotals, existingComics]);
+
+  const handleLinkMasterComic = (mc: ComicBook) => {
+    setLinkedMasterComic(mc);
+    setSeriesName(mc.seriesName || '');
+    setTitle(mc.title || '');
+    setIssueNumber(String(mc.issueNumber || '1'));
+    setVolume(mc.volume || '');
+    setPublisher(mc.publisher || 'Marvel Comics');
+    setPublicationYear(mc.publicationYear || new Date().getFullYear());
+    setPublicationMonth(mc.publicationMonth || '');
+    setGenre(mc.genre || '');
+    setEvent(mc.event || '');
+    setWriter(mc.writer || '');
+    setArtist(mc.artist || '');
+    setCoverArtist(mc.coverArtist || '');
+    setFormat(mc.format || 'Single Issue');
+    setSizeThickness(mc.sizeThickness ?? 1.0);
+    setCoverImage(mc.coverImage || 'NoImage.webp');
+    if (!estimatedValue && mc.estimatedValue != null && Number.isFinite(Number(mc.estimatedValue))) {
+      setEstimatedValue(String(mc.estimatedValue));
+      setValueSource(mc.valueSource);
+    }
+  };
+
+  const handleApplyMasterSeries = (ms: MasterSeriesSummary) => {
+    const oldSeries = seriesName;
+    setSeriesName(ms.seriesName);
+    if (!title.trim() || title.trim().toLowerCase() === oldSeries.trim().toLowerCase()) {
+      setTitle(extractBaseSeriesTitle(ms.seriesName) || ms.seriesName);
+    }
+    if (ms.publisher && ms.publisher !== 'Unknown Publisher') {
+      setPublisher(ms.publisher);
+    }
+    if (ms.volume) {
+      setVolume(ms.volume);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -203,6 +314,42 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     });
 
     const isNewCover = coverImage && coverImage !== 'NoImage.webp';
+    const nextReadingStatus = readingStatus || duplicateMatch.readingStatus;
+    const isWishlistNext = nextReadingStatus === 'Wishlist';
+    const nextCopiesOwned = isWishlistNext
+      ? 0
+      : (duplicateMatch.readingStatus === 'Wishlist' ? 0 : (duplicateMatch.copiesOwned ?? 1)) +
+        (Number(copiesOwned) > 0 ? Number(copiesOwned) : 1);
+    const nextBoxId = isWishlistNext
+      ? -1
+      : Number(currentBoxId) >= 0
+        ? Number(currentBoxId)
+        : Math.max(0, Number(duplicateMatch.currentBoxId) || 0);
+
+    // If non-admin is updating a master-linked duplicate, preserve all canonical master metadata
+    if (!isAdmin && duplicateMatch.masterComicId) {
+      const updatedMasterLinked: ComicBook = {
+        ...duplicateMatch,
+        copiesOwned: nextCopiesOwned,
+        currentBoxId: nextBoxId,
+        condition: condition || duplicateMatch.condition,
+        readingStatus: nextReadingStatus,
+        estimatedValue: estimatedValue ? parseFloat(estimatedValue) : duplicateMatch.estimatedValue,
+        purchasePrice: purchasePrice ? parseFloat(purchasePrice) : duplicateMatch.purchasePrice,
+        coverImage: isNewCover ? coverImage : duplicateMatch.coverImage,
+        coverImageOverride: isNewCover ? coverImage : duplicateMatch.coverImageOverride,
+        notes: notes.trim()
+          ? duplicateMatch.notes
+            ? `${duplicateMatch.notes}\n[Updated]: ${notes.trim()}`
+            : notes.trim()
+          : duplicateMatch.notes,
+        tags: mergedTags,
+        updatedAt: new Date().toISOString(),
+      };
+      onUpdateComic(updatedMasterLinked);
+      onClose();
+      return;
+    }
 
     const updated: ComicBook = {
       ...duplicateMatch,
@@ -222,14 +369,12 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       volume: volume.trim() || duplicateMatch.volume,
       event: event.trim() || duplicateMatch.event,
       genre: genre.trim() || duplicateMatch.genre,
-      copiesOwned: (readingStatus || duplicateMatch.readingStatus) === 'Wishlist'
-        ? 0
-        : (duplicateMatch.readingStatus === 'Wishlist' ? 0 : (duplicateMatch.copiesOwned ?? 1)) + (Number(copiesOwned) > 0 ? Number(copiesOwned) : 1),
+      copiesOwned: nextCopiesOwned,
       format: format || duplicateMatch.format,
       sizeThickness: sizeThickness || duplicateMatch.sizeThickness,
-      currentBoxId: currentBoxId || duplicateMatch.currentBoxId,
+      currentBoxId: nextBoxId,
       condition: condition || duplicateMatch.condition,
-      readingStatus: readingStatus || duplicateMatch.readingStatus,
+      readingStatus: nextReadingStatus,
       estimatedValue: estimatedValue ? parseFloat(estimatedValue) : duplicateMatch.estimatedValue,
       purchasePrice: purchasePrice ? parseFloat(purchasePrice) : duplicateMatch.purchasePrice,
       notes: notes.trim()
@@ -237,6 +382,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
         : duplicateMatch.notes,
       tags: mergedTags,
       creatorContributions: mergedContribs,
+      updatedAt: new Date().toISOString(),
     };
 
     onUpdateComic(updated);
@@ -245,12 +391,45 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    const targetMaster = linkedMasterComic || (!isAdmin ? masterComicMatch.exactMatch : null);
+    if (!targetMaster && !title.trim()) return;
 
     const tags = tagsInput
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean);
+
+    const parsedEstimated =
+      estimatedValue.trim() !== '' && !Number.isNaN(parseFloat(estimatedValue))
+        ? parseFloat(estimatedValue)
+        : undefined;
+    const parsedPurchase =
+      purchasePrice.trim() !== '' && !Number.isNaN(parseFloat(purchasePrice))
+        ? parseFloat(purchasePrice)
+        : undefined;
+
+    if (targetMaster) {
+      const userComic = buildUserComicFromMaster(targetMaster, {
+        readingStatus,
+        currentBoxId,
+        copiesOwned,
+        condition,
+        purchasePrice: parsedPurchase,
+        estimatedValue: parsedEstimated,
+        valueSource,
+        notes,
+        tags,
+        coverImageOverride:
+          coverImage &&
+          coverImage !== 'NoImage.webp' &&
+          coverImage !== (targetMaster.masterCoverImage || targetMaster.coverImage)
+            ? coverImage
+            : null,
+      });
+      onAddComic(userComic);
+      onClose();
+      return;
+    }
 
     const creatorContribs = [];
     if (writer.trim()) creatorContribs.push({ creatorName: writer.trim(), roleName: 'Writer' });
@@ -259,17 +438,19 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
 
     const isWishlist = readingStatus === 'Wishlist';
     const finalCopies = isWishlist ? 0 : (Number(copiesOwned) > 0 ? Number(copiesOwned) : 1);
-    const finalBoxId = isWishlist ? -1 : Number(currentBoxId);
+    const finalBoxId = isWishlist ? -1 : Math.max(0, Number(currentBoxId) || 0);
 
     const cleanTitle = title.trim();
     const cleanIssue = issueNumber.trim() || '1';
     const cleanSeries = seriesName.trim();
+    const cleanFullTitle = formatComicFullTitle({ title: cleanTitle, issueNumber: cleanIssue, seriesName: cleanSeries });
+    const cleanPubDate = formatIsoComicDate(publicationYear || new Date().getFullYear(), publicationMonth.trim() || undefined);
 
     const newComic: ComicBook = {
       id: `c-${Date.now()}`,
       title: cleanTitle,
       issueNumber: cleanIssue,
-      fullTitle: formatComicFullTitle({ title: cleanTitle, issueNumber: cleanIssue, seriesName: cleanSeries }),
+      fullTitle: cleanFullTitle,
       seriesName: cleanSeries || undefined,
       volume: volume.trim() || undefined,
       event: event.trim() || undefined,
@@ -277,7 +458,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       publisher: publisher.trim() || 'Marvel Comics',
       publicationYear: publicationYear || new Date().getFullYear(),
       publicationMonth: publicationMonth.trim() || undefined,
-      publicationDate: formatIsoComicDate(publicationYear || new Date().getFullYear(), publicationMonth.trim() || undefined),
+      publicationDate: cleanPubDate,
       genre: genre.trim() || 'Superhero',
       writer: writer.trim(),
       artist: artist.trim(),
@@ -290,10 +471,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       readingStatus,
       readCount: readingStatus === 'Read' ? 1 : 0,
       condition,
-      purchasePrice: purchasePrice ? parseFloat(purchasePrice) : undefined,
-      estimatedValue: estimatedValue ? parseFloat(estimatedValue) : undefined,
-      valueUpdatedAt: estimatedValue ? new Date().toISOString() : undefined,
-      valueSource: estimatedValue ? (valueSource || 'Manual') : undefined,
+      purchasePrice: parsedPurchase,
+      estimatedValue: parsedEstimated,
+      valueUpdatedAt: parsedEstimated !== undefined ? new Date().toISOString() : undefined,
+      valueSource: parsedEstimated !== undefined ? (valueSource || 'Manual') : undefined,
       notes: notes.trim(),
       tags,
       createdAt: new Date().toISOString(),
@@ -301,6 +482,35 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     };
 
     onAddComic(newComic);
+
+    if (canProposeNewComic && submitToCommunityVoting) {
+      void submitProposal({
+        proposalType: 'new_comic',
+        proposedChanges: {
+          title: cleanTitle,
+          issueNumber: cleanIssue,
+          volume: volume.trim() || undefined,
+          seriesName: cleanSeries || undefined,
+          fullTitle: cleanFullTitle,
+          publisher: publisher.trim() || 'Marvel Comics',
+          publicationYear: publicationYear || new Date().getFullYear(),
+          publicationMonth: publicationMonth.trim() || undefined,
+          publicationDate: cleanPubDate,
+          genre: genre.trim() || 'Superhero',
+          writer: writer.trim() || undefined,
+          artist: artist.trim() || undefined,
+          coverArtist: coverArtist.trim() || undefined,
+          format,
+          sizeThickness: Number(sizeThickness) || 1.0,
+          event: event.trim() || undefined,
+          creatorContributions: creatorContribs,
+        },
+        reason: proposalReason.trim() || undefined,
+      }).catch((err) => {
+        console.warn('New comic community proposal submission failed:', err);
+      });
+    }
+
     onClose();
   };
 
@@ -481,6 +691,60 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Master Catalog Match Banner in Scanner */}
+              {!duplicateMatch && !linkedMasterComic && masterComicMatch.candidateMatches.length > 0 && (
+                <div className="p-4 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 rounded-2xl text-left space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 bg-indigo-100 dark:bg-indigo-900/60 rounded-xl text-indigo-700 dark:text-indigo-300 shrink-0 mt-0.5">
+                      <Database className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-bold text-indigo-950 dark:text-indigo-100 text-sm">
+                        Found in Master Catalog
+                      </h4>
+                      <p className="text-xs text-indigo-800 dark:text-indigo-300 mt-0.5">
+                        Use the canonical Master Catalog entry and only enter your personal ownership details.
+                      </p>
+                      <div className="mt-2 space-y-2">
+                        {masterComicMatch.candidateMatches.slice(0, 3).map((mc) => (
+                          <div
+                            key={mc.id}
+                            className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/70"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={getComicCoverUrl(mc.coverImage)}
+                                onError={handleImageError}
+                                alt=""
+                                className="w-8 h-12 object-cover rounded border border-slate-200 dark:border-slate-700 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                  {mc.title} #{mc.issueNumber}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {mc.seriesName || mc.publisher} • {mc.publicationYear}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleLinkMasterComic(mc);
+                                setActiveMode('manual');
+                              }}
+                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg text-[11px] shrink-0 cursor-pointer transition-colors"
+                            >
+                              Use Master Entry
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
 
@@ -514,16 +778,147 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                 </div>
               )}
 
+              {/* Linked to Master Catalog Banner */}
+              {linkedMasterComic && (
+                <div
+                  data-testid="master-comic-linked-banner"
+                  className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={getComicCoverUrl(linkedMasterComic.coverImage)}
+                      onError={handleImageError}
+                      alt=""
+                      className="w-9 h-14 object-cover rounded-md border border-emerald-200 dark:border-emerald-800 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                        <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>Linked to Master Catalog — Ownership Details Only</span>
+                      </div>
+                      <p className="text-[11px] text-emerald-800 dark:text-emerald-300 truncate mt-0.5">
+                        <strong>{linkedMasterComic.title} #{linkedMasterComic.issueNumber}</strong> ({linkedMasterComic.publisher}, {linkedMasterComic.publicationYear}). Canonical bibliographic fields are locked.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLinkedMasterComic(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-slate-700 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    <Unlink className="w-3 h-3" />
+                    <span>Unlink / Different Issue</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Found Exact/Candidate Master Comic Banner */}
+              {!duplicateMatch && !linkedMasterComic && masterComicMatch.candidateMatches.length > 0 && (
+                <div
+                  data-testid="master-comic-match-banner"
+                  className="p-4 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 rounded-2xl text-left space-y-2.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <Database className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-bold text-indigo-950 dark:text-indigo-100 text-xs">
+                        Found in Master Catalog
+                      </h4>
+                      <p className="text-[11px] text-indigo-800 dark:text-indigo-300 mt-0.5">
+                        This comic already exists in the shared Master Catalog. Select it below to add it to your collection without duplicating or altering master data.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    {masterComicMatch.candidateMatches.slice(0, 4).map((mc) => (
+                      <div
+                        key={mc.id}
+                        className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/70"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={getComicCoverUrl(mc.coverImage)}
+                            onError={handleImageError}
+                            alt=""
+                            className="w-8 h-12 object-cover rounded border border-slate-200 dark:border-slate-700 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {mc.title} #{mc.issueNumber}
+                              {mc.volume ? <span className="text-slate-500 font-normal"> ({mc.volume})</span> : null}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {mc.seriesName || mc.publisher} • {mc.publisher} • {mc.publicationYear}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleLinkMasterComic(mc)}
+                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg text-[11px] shrink-0 cursor-pointer transition-colors"
+                        >
+                          Use Master Entry
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Existing Master Series Alert Banner */}
+              {!duplicateMatch &&
+                !linkedMasterComic &&
+                masterComicMatch.candidateMatches.length === 0 &&
+                (masterSeriesMatch.exactMatch || masterSeriesMatch.similarMatches.length > 0) && (
+                  <div
+                    data-testid="master-series-match-banner"
+                    className="p-3.5 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 rounded-2xl space-y-2"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <Database className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-bold text-sky-950 dark:text-sky-100 text-xs">
+                          Existing Master Series Detected
+                        </h4>
+                        <p className="text-[11px] text-sky-800 dark:text-sky-300 mt-0.5">
+                          Select the canonical series below to match existing Master Catalog entries and keep your collection organized.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        ...(masterSeriesMatch.exactMatch ? [masterSeriesMatch.exactMatch] : []),
+                        ...masterSeriesMatch.similarMatches,
+                      ]
+                        .slice(0, 5)
+                        .map((ms) => (
+                          <button
+                            key={ms.seriesName}
+                            type="button"
+                            onClick={() => handleApplyMasterSeries(ms)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-300 dark:border-sky-700 text-sky-900 dark:text-sky-200 text-[11px] font-semibold cursor-pointer transition-colors"
+                          >
+                            <span>Use &ldquo;{ms.seriesName}&rdquo;</span>
+                            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-sky-100 dark:bg-sky-900 text-sky-700 dark:text-sky-300 font-bold">
+                              {ms.publisher} • {ms.totalIssueCount} {ms.totalIssueCount === 1 ? 'issue' : 'issues'}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-indigo-700 dark:text-indigo-400 mb-1">Comic Series</label>
                   <input
                     type="text"
                     list="add-comic-series-datalist"
+                    disabled={isMasterFieldsLocked}
                     value={seriesName}
                     onChange={(e) => setSeriesName(e.target.value)}
                     placeholder="e.g. The Amazing Spider-Man (1963 - 1998)"
-                    className="w-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-800 rounded-lg px-3 py-2 text-xs text-indigo-950 dark:text-indigo-200 font-medium focus:outline-none focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-800 rounded-lg px-3 py-2 text-xs text-indigo-950 dark:text-indigo-200 font-medium focus:outline-none focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                   <datalist id="add-comic-series-datalist">
                     {availableSeriesOptions.map((s) => (
@@ -537,10 +932,11 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <input
                     type="text"
                     required
+                    disabled={isMasterFieldsLocked}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. The Amazing Spider-Man"
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -551,21 +947,33 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <input
                     type="text"
                     required
+                    list={seriesMasterIssues.length > 0 ? 'add-comic-master-issues-datalist' : undefined}
+                    disabled={isMasterFieldsLocked}
                     value={issueNumber}
                     onChange={(e) => setIssueNumber(e.target.value)}
                     placeholder="300 or #1"
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-bold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-bold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
+                  {seriesMasterIssues.length > 0 && (
+                    <datalist id="add-comic-master-issues-datalist">
+                      {seriesMasterIssues.slice(0, 150).map((mc) => (
+                        <option key={mc.id} value={String(mc.issueNumber)}>
+                          {mc.title} #{mc.issueNumber} ({mc.publicationYear})
+                        </option>
+                      ))}
+                    </datalist>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Volume</label>
                   <input
                     type="text"
+                    disabled={isMasterFieldsLocked}
                     value={volume}
                     onChange={(e) => setVolume(e.target.value)}
                     placeholder="e.g. Vol. 1 or 2011"
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -573,10 +981,11 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <label className="block text-xs font-bold text-purple-700 dark:text-purple-400 mb-1">Crossover Event</label>
                   <input
                     type="text"
+                    disabled={isMasterFieldsLocked}
                     value={event}
                     onChange={(e) => setEvent(e.target.value)}
                     placeholder="e.g. Secret Wars, Civil War"
-                    className="w-full bg-white dark:bg-slate-800 border border-purple-300 dark:border-purple-800 rounded-lg px-3 py-2 text-xs text-purple-900 dark:text-purple-200 font-medium focus:outline-none focus:border-purple-600"
+                    className="w-full bg-white dark:bg-slate-800 border border-purple-300 dark:border-purple-800 rounded-lg px-3 py-2 text-xs text-purple-900 dark:text-purple-200 font-medium focus:outline-none focus:border-purple-600 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -602,9 +1011,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Publisher</label>
                   <input
                     type="text"
+                    disabled={isMasterFieldsLocked}
                     value={publisher}
                     onChange={(e) => setPublisher(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -612,18 +1022,20 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Pub Year</label>
                   <input
                     type="number"
+                    disabled={isMasterFieldsLocked}
                     value={publicationYear}
                     onChange={(e) => setPublicationYear(Number(e.target.value))}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Release Month</label>
                   <select
+                    disabled={isMasterFieldsLocked}
                     value={publicationMonth}
                     onChange={(e) => setPublicationMonth(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     <option value="">(None)</option>
                     {MONTH_NAMES.map((m) => (
@@ -636,20 +1048,25 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Genre</label>
                   <input
                     type="text"
+                    disabled={isMasterFieldsLocked}
                     value={genre}
                     onChange={(e) => setGenre(e.target.value)}
                     placeholder="Superhero"
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Target Storage Box</label>
                   <select
-                    value={currentBoxId}
+                    disabled={readingStatus === 'Wishlist'}
+                    value={readingStatus === 'Wishlist' ? -1 : currentBoxId}
                     onChange={(e) => setCurrentBoxId(Number(e.target.value))}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60"
                   >
+                    {readingStatus === 'Wishlist' && (
+                      <option value={-1} disabled>Wishlist (Unassigned)</option>
+                    )}
                     <option value={0}>Box #0: Unallocated / Staging Queue</option>
                     {sortBoxes(boxes).map((b) => (
                       <option key={b.id} value={b.id}>
@@ -665,10 +1082,11 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Writer(s)</label>
                   <input
                     type="text"
+                    disabled={isMasterFieldsLocked}
                     value={writer}
                     onChange={(e) => setWriter(e.target.value)}
                     placeholder="e.g. David Michelinie"
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -676,10 +1094,11 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Artist(s)</label>
                   <input
                     type="text"
+                    disabled={isMasterFieldsLocked}
                     value={artist}
                     onChange={(e) => setArtist(e.target.value)}
                     placeholder="e.g. Todd McFarlane"
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -702,9 +1121,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       Media Format
                     </label>
                     <select
+                      disabled={isMasterFieldsLocked}
                       value={format}
                       onChange={(e) => handleFormatChange(e.target.value as ComicFormat)}
-                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-semibold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-semibold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       {COMIC_FORMATS.map((fmt) => (
                         <option key={fmt} value={fmt}>
@@ -726,9 +1146,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       step="0.5"
                       min="0"
                       max="25"
+                      disabled={isMasterFieldsLocked}
                       value={sizeThickness}
                       onChange={(e) => setSizeThickness(parseFloat(e.target.value) || 0)}
-                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
+                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -744,10 +1165,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       setReadingStatus(newStatus);
                       if (newStatus === 'Wishlist') {
                         setCopiesOwned(0);
-                        setCurrentBoxId(0);
+                        setCurrentBoxId(-1);
                       } else if (readingStatus === 'Wishlist') {
                         if (copiesOwned === 0) setCopiesOwned(1);
-                        if (currentBoxId === 0) setCurrentBoxId(1);
+                        if (currentBoxId < 0) setCurrentBoxId(0);
                       }
                     }}
                     className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500"
@@ -879,6 +1300,65 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                 />
               </div>
 
+              {/* Optional Community Voting Checkbox for New Comics */}
+              {!isAdmin && !duplicateMatch && !linkedMasterComic && masterComicMatch.candidateMatches.length === 0 && (
+                <div
+                  data-testid="propose-new-comic-box"
+                  className={`p-3.5 rounded-xl border space-y-2 ${
+                    canProposeNewComic
+                      ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70'
+                      : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80'
+                  }`}
+                >
+                  <label
+                    className={`flex items-start gap-2.5 text-xs ${
+                      canProposeNewComic ? 'cursor-pointer' : 'cursor-not-allowed opacity-85'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canProposeNewComic}
+                      checked={canProposeNewComic && submitToCommunityVoting}
+                      onChange={(e) => setSubmitToCommunityVoting(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 disabled:opacity-50"
+                    />
+                    <div className="space-y-1 flex-1">
+                      <div className="flex items-center flex-wrap gap-1.5 font-bold text-slate-800 dark:text-slate-100">
+                        <Vote className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>Also submit this new comic to Community Voting for the Master Catalog</span>
+                        {!canProposeNewComic && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold border border-indigo-200 dark:border-indigo-800">
+                            <Crown className="w-2.5 h-2.5" />
+                            Archivist VIP (Tier 2)
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                        {canProposeNewComic
+                          ? 'Your Archivist VIP tier lets you propose new comics for community approval into the shared Master Catalog.'
+                          : 'Upgrade to Archivist VIP (Tier 2) to propose new comics and metadata edits directly to the shared Master Catalog. For now, this comic will be saved privately to your personal collection.'}
+                      </p>
+                    </div>
+                  </label>
+
+                  {canProposeNewComic && submitToCommunityVoting && (
+                    <input
+                      type="text"
+                      value={proposalReason}
+                      onChange={(e) => setProposalReason(e.target.value)}
+                      placeholder="Optional note for community voters (e.g. source, key issue details)..."
+                      className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-lg px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                    />
+                  )}
+                </div>
+              )}
+
+              {proposalStatusMsg && (
+                <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs">
+                  {proposalStatusMsg}
+                </div>
+              )}
+
               <div className="pt-4 flex items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800">
                 {duplicateMatch && onUpdateComic ? (
                   <div className="flex items-center gap-2 w-full justify-end">
@@ -917,7 +1397,13 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       type="submit"
                       className="px-5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
                     >
-                      {readingStatus === 'Wishlist' ? 'Save Comic to Wishlist' : `Save Comic to Box #${currentBoxId}`}
+                      {readingStatus === 'Wishlist'
+                        ? linkedMasterComic
+                          ? 'Add Master Comic to Wishlist'
+                          : 'Save Comic to Wishlist'
+                        : linkedMasterComic
+                          ? `Add Master Comic to Box #${Math.max(0, Number(currentBoxId) || 0)}`
+                          : `Save Comic to Box #${Math.max(0, Number(currentBoxId) || 0)}`}
                     </button>
                   </div>
                 )}

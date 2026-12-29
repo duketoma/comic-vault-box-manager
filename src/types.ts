@@ -169,6 +169,7 @@ export interface SeriesCollectionProgress {
 
 export interface ComicBook {
   id: string;
+  masterComicId?: string;
   title: string;
   issueNumber: string;
   volume?: string;

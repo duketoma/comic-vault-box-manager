@@ -23,7 +23,9 @@ import {
   Palette,
   X,
   Vote,
-  ShieldCheck
+  ShieldCheck,
+  LogIn,
+  UserCheck
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -42,6 +44,10 @@ interface NavbarProps {
   onOpenDataManagementModal?: () => void;
   onOpenCommunityVoting?: () => void;
   onOpenAdminPortal?: () => void;
+  onOpenAuthModal?: () => void;
+  isAuthenticated?: boolean;
+  userDisplayName?: string;
+  userAvatarUrl?: string | null;
   totalComicsCount: number;
   totalThicknessUnits?: number;
   fullRunsCount?: number;
@@ -70,6 +76,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenDataManagementModal,
   onOpenCommunityVoting,
   onOpenAdminPortal,
+  onOpenAuthModal,
+  isAuthenticated = false,
+  userDisplayName,
+  userAvatarUrl,
   totalComicsCount,
   totalThicknessUnits,
   fullRunsCount,
@@ -370,6 +380,41 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
+            {/* Account / Sign In Button (desktop) */}
+            {onOpenAuthModal && (
+              <button
+                type="button"
+                onClick={onOpenAuthModal}
+                data-testid="navbar-auth-btn"
+                className={
+                  isAuthenticated
+                    ? 'hidden md:flex items-center justify-center p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer shrink-0'
+                    : 'hidden md:flex items-center justify-center p-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white border border-indigo-500 text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer shrink-0'
+                }
+                title={
+                  isAuthenticated
+                    ? `Account & Cloud Sync (${userDisplayName || 'Signed In'})`
+                    : 'Sign In with Google to save your collection permanently'
+                }
+                aria-label={isAuthenticated ? 'Account' : 'Sign In'}
+              >
+                {isAuthenticated ? (
+                  userAvatarUrl ? (
+                    <img
+                      src={userAvatarUrl}
+                      alt=""
+                      className="w-4 h-4 rounded-full object-cover"
+                    />
+                  ) : (
+                    <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  )
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span className="sr-only">{isAuthenticated ? 'Account' : 'Sign In'}</span>
+              </button>
+            )}
+
             {/* Mobile More Options Menu */}
             <div className="relative md:hidden shrink-0">
               <button
@@ -389,6 +434,32 @@ export const Navbar: React.FC<NavbarProps> = ({
                   />
                   <div className="absolute right-0 mt-1.5 w-52 bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 divide-y divide-slate-100 dark:divide-slate-700/60">
                     
+                    {/* Account / Sign In */}
+                    {onOpenAuthModal && (
+                      <div className="py-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMobileMenuOpen(false);
+                            onOpenAuthModal();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-left transition-colors cursor-pointer"
+                        >
+                          {isAuthenticated ? (
+                            <>
+                              <UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="truncate">Account &amp; Cloud Sync</span>
+                            </>
+                          ) : (
+                            <>
+                              <LogIn className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <span>Sign In with Google</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+
                     {/* Comic Actions */}
                     <div className="py-0.5">
                       <button

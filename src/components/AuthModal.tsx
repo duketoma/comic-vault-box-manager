@@ -171,10 +171,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthCha
                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer shrink-0"
               >
                 <Cloud className="w-3.5 h-3.5" />
-                <span>{isBusy ? 'Signing In...' : 'Sign In with Google'}</span>
+                <span>{isBusy ? 'Signing In...' : 'Sign In / Create Account with Google'}</span>
               </button>
             )}
           </div>
+
+          {!firebaseUser && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 text-xs text-indigo-900 dark:text-indigo-200 space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <Cloud className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>Create a Permanent Cloud Vault</span>
+              </div>
+              <p className="text-indigo-800/90 dark:text-indigo-300/90 leading-relaxed">
+                Guest sessions are stored temporarily in this browser only. Sign in or create an account with Google to save your personal comic collection permanently in Cloud Firestore and sync across desktop and mobile devices.
+              </p>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2">

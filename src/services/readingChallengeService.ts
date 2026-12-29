@@ -7,14 +7,29 @@ import {
   ReadingChallengeSummary,
 } from '../types/readingChallenge.types';
 import { buildApiUrl } from './apiConfig';
+import { getAuthHeaders } from './auth';
 
 const LOCAL_STORAGE_ACTIVE_CHALLENGE_KEY = 'cv_reading_challenge_active';
 const LOCAL_STORAGE_HISTORY_KEY = 'cv_reading_challenge_history';
 
+export function clearReadingChallengeCache(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.removeItem(LOCAL_STORAGE_ACTIVE_CHALLENGE_KEY);
+      localStorage.removeItem(LOCAL_STORAGE_HISTORY_KEY);
+    }
+  } catch {}
+}
+
 async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const authHeaders = await getAuthHeaders();
   const response = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+      ...options?.headers,
+    },
   });
 
   if (!response.ok) {
@@ -23,7 +38,9 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
       const body = await response.json();
       if (body.error) errorMsg = body.error;
     } catch {}
-    throw new Error(errorMsg);
+    const err: Error & { status?: number } = new Error(errorMsg);
+    err.status = response.status;
+    throw err;
   }
 
   return response.json();
@@ -70,8 +87,17 @@ export async function getActiveChallenge(): Promise<ReadingChallengeSummary | nu
       } catch {}
       return data.challenge;
     }
+    try {
+      localStorage.removeItem(LOCAL_STORAGE_ACTIVE_CHALLENGE_KEY);
+    } catch {}
     return null;
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 401 || err?.status === 403) {
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_ACTIVE_CHALLENGE_KEY);
+      } catch {}
+      return null;
+    }
     console.warn('Unable to reach backend for active challenge, checking localStorage:', err);
     try {
       const cached = localStorage.getItem(LOCAL_STORAGE_ACTIVE_CHALLENGE_KEY);

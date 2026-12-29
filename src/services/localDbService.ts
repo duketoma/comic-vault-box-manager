@@ -295,8 +295,11 @@ function loadFallbackSnapshotFromLocalStorage(): LocalDbSnapshot {
  * Directly populates comics in IndexedDB without enqueuing them to sync_outbox
  * (used when hydrating from backend loadCollection or server snapshot).
  */
-export async function putLocalComicsDirect(comics: ComicBook[]): Promise<void> {
-  if (comics.length === 0) return;
+export async function putLocalComicsDirect(
+  comics: ComicBook[],
+  options?: { allowEmpty?: boolean }
+): Promise<void> {
+  if (comics.length === 0 && !options?.allowEmpty) return;
   const db = await openLocalDb();
   const tx = db.transaction([STORE_COMICS, STORE_OUTBOX], 'readwrite');
   const comicStore = tx.objectStore(STORE_COMICS);
@@ -338,8 +341,11 @@ export async function putLocalComicsDirect(comics: ComicBook[]): Promise<void> {
  * Directly populates storage boxes in IndexedDB without enqueuing them to sync_outbox
  * (used when hydrating from backend loadCollection so delta syncs never drop boxes).
  */
-export async function putLocalBoxesDirect(boxes: StorageBox[]): Promise<void> {
-  if (boxes.length === 0) return;
+export async function putLocalBoxesDirect(
+  boxes: StorageBox[],
+  options?: { allowEmpty?: boolean }
+): Promise<void> {
+  if (boxes.length === 0 && !options?.allowEmpty) return;
   const db = await openLocalDb();
   const tx = db.transaction([STORE_BOXES, STORE_OUTBOX], 'readwrite');
   const boxStore = tx.objectStore(STORE_BOXES);
@@ -712,6 +718,82 @@ export async function clearLastSyncTimestamp(): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+/**
+ * Reads the UID that currently owns the cached IndexedDB collection data.
+ */
+export async function getLocalActiveUserId(): Promise<string | null> {
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction([STORE_META], 'readonly');
+    const rec = await getFromStore<{ key: string; value: string | null }>(
+      tx.objectStore(STORE_META),
+      'activeUserId'
+    );
+    return rec?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Records the UID that owns the cached IndexedDB collection data.
+ */
+export async function setLocalActiveUserId(uid: string | null): Promise<void> {
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction([STORE_META], 'readwrite');
+    tx.objectStore(STORE_META).put({ key: 'activeUserId', value: uid });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Clears cached user-scoped collection data (comics, boxes, sync outbox, lastSyncAt,
+ * and localStorage caches) when signing out or switching accounts so a previous user's
+ * cached Admin/personal collection can never leak into another account.
+ */
+export async function clearLocalUserDataForAccountSwitch(
+  nextUid: string | null
+): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.removeItem('comic_vault_comics');
+      localStorage.removeItem('comic_vault_boxes');
+      localStorage.removeItem('cv_reading_challenge_active');
+      localStorage.removeItem('cv_reading_challenge_history');
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction(
+      [STORE_COMICS, STORE_BOXES, STORE_OUTBOX, STORE_META],
+      'readwrite'
+    );
+    tx.objectStore(STORE_COMICS).clear();
+    tx.objectStore(STORE_BOXES).clear();
+    tx.objectStore(STORE_OUTBOX).clear();
+    const metaStore = tx.objectStore(STORE_META);
+    metaStore.put({ key: 'lastSyncAt', value: null });
+    metaStore.put({ key: 'activeUserId', value: nextUid });
+    metaStore.put({ key: 'migratedFromLocalStorage', value: true });
+
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('Failed to clear local IndexedDB for account switch:', err);
+  }
 }
 
 /**

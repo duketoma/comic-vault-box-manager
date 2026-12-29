@@ -8,6 +8,7 @@ import {
   splitComicIntoMasterAndUserInstance,
   isFirebaseStorageUrl,
 } from '../services/firestoreMigrationTransform';
+import { applyMasterImmutability } from '../services/masterImmutability';
 import { optionalAuth, requireAdmin } from '../middleware/auth.ts';
 import { quotaMiddleware } from '../middleware/quota.ts';
 import {
@@ -62,6 +63,33 @@ function buildAdminMasterComicMergePayload(
     payload.coverImageFull = coverImageFull;
   }
   return payload;
+}
+
+/**
+ * Batch-fetches `master_comics` documents by ID for non-admin immutability enforcement.
+ */
+async function loadMasterDocsMap(
+  db: ReturnType<typeof getFirestoreDb>,
+  ids: string[]
+): Promise<Map<string, Record<string, any>>> {
+  const map = new Map<string, Record<string, any>>();
+  const uniqueIds = Array.from(
+    new Set(ids.map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return map;
+
+  const chunkSize = 100;
+  for (let offset = 0; offset < uniqueIds.length; offset += chunkSize) {
+    const chunk = uniqueIds.slice(offset, offset + chunkSize);
+    const refs = chunk.map((id) => db.collection('master_comics').doc(id));
+    const snaps = await db.getAll(...refs);
+    for (const snap of snaps) {
+      if (snap.exists) {
+        map.set(snap.id, { id: snap.id, ...(snap.data() || {}) });
+      }
+    }
+  }
+  return map;
 }
 
 function normalizeSeriesStatus(val: unknown): 'Ongoing' | 'Completed' {
@@ -241,6 +269,7 @@ function docToComic(data: Record<string, any>): ComicBook {
 
   return {
     id: String(data.id),
+    masterComicId: data.masterComicId ? String(data.masterComicId) : undefined,
     title: String(data.title || 'Untitled Comic'),
     issueNumber: String(data.issueNumber ?? data.issue_number ?? '1'),
     volume: data.volume ? String(data.volume) : undefined,
@@ -467,11 +496,31 @@ collectionRouter.put('/api/comics/:id', async (req, res) => {
     const comicDocRef = userRef.collection('comics').doc(req.params.id);
     const tombstoneRef = userRef.collection('deleted_records').doc(`comic_${req.params.id}`);
 
-    const payload = {
+    let payload: Record<string, any> = {
       ...normalizeServerComicPayload(req.body),
       id: req.params.id,
       updatedAt: new Date().toISOString(),
     };
+
+    if (req.user!.role !== 'admin') {
+      const candidateMasterId = String(payload.masterComicId || req.params.id);
+      const [masterSnap, existingUserSnap] = await Promise.all([
+        db.collection('master_comics').doc(candidateMasterId).get(),
+        comicDocRef.get(),
+      ]);
+      if (masterSnap.exists) {
+        const masterDoc = { id: masterSnap.id, ...(masterSnap.data() || {}) };
+        payload = {
+          ...applyMasterImmutability(
+            payload,
+            masterDoc,
+            existingUserSnap.exists ? existingUserSnap.data() : undefined
+          ),
+          id: req.params.id,
+          updatedAt: payload.updatedAt,
+        };
+      }
+    }
 
     const batch = db.batch();
     batch.set(comicDocRef, payload, { merge: true });
@@ -587,10 +636,20 @@ collectionRouter.put('/api/comics', async (req, res) => {
     const nowIso = new Date().toISOString();
 
     const existingSnap = await userRef.collection('comics').get();
+    const existingById = new Map<string, Record<string, any>>();
+    for (const d of existingSnap.docs) {
+      existingById.set(d.id, d.data() || {});
+    }
     const newIdSet = new Set(validComics.map((c: any) => String(c.id)));
 
     // Batch operations in chunks of 200
     const isAdmin = req.user!.role === 'admin';
+    const masterDocsMap = isAdmin
+      ? new Map<string, Record<string, any>>()
+      : await loadMasterDocsMap(
+          db,
+          validComics.map((c: any) => String(c.masterComicId || c.id))
+        );
     const chunkSize = isAdmin ? 150 : 200;
 
     for (let offset = 0; offset < validComics.length; offset += chunkSize) {
@@ -599,7 +658,18 @@ collectionRouter.put('/api/comics', async (req, res) => {
       for (const comic of chunk) {
         const docRef = userRef.collection('comics').doc(comic.id);
         const tombRef = userRef.collection('deleted_records').doc(`comic_${comic.id}`);
-        const payload = { ...comic, updatedAt: nowIso };
+        let payload: Record<string, any> = { ...comic, updatedAt: nowIso };
+        if (!isAdmin) {
+          const masterKey = String(payload.masterComicId || payload.id);
+          const masterDoc = masterDocsMap.get(masterKey);
+          if (masterDoc) {
+            payload = {
+              ...applyMasterImmutability(payload, masterDoc, existingById.get(String(comic.id))),
+              id: comic.id,
+              updatedAt: nowIso,
+            };
+          }
+        }
         batch.set(docRef, payload, { merge: true });
         batch.delete(tombRef);
         if (isAdmin) {
@@ -678,6 +748,25 @@ collectionRouter.post('/api/comics/batch', async (req, res) => {
     const nowIso = new Date().toISOString();
 
     const isAdmin = req.user!.role === 'admin';
+    const masterDocsMap = isAdmin
+      ? new Map<string, Record<string, any>>()
+      : await loadMasterDocsMap(
+          db,
+          validComics.map((c: any) => String(c.masterComicId || c.id))
+        );
+    const existingUserDocsMap = new Map<string, Record<string, any>>();
+    if (!isAdmin && validComics.length > 0) {
+      const chunkSizeRead = 100;
+      for (let offset = 0; offset < validComics.length; offset += chunkSizeRead) {
+        const refs = validComics
+          .slice(offset, offset + chunkSizeRead)
+          .map((c: any) => userRef.collection('comics').doc(String(c.id)));
+        const snaps = await db.getAll(...refs);
+        for (const snap of snaps) {
+          if (snap.exists) existingUserDocsMap.set(snap.id, snap.data() || {});
+        }
+      }
+    }
     const chunkSize = isAdmin ? 150 : 200;
 
     for (let offset = 0; offset < validComics.length; offset += chunkSize) {
@@ -686,7 +775,22 @@ collectionRouter.post('/api/comics/batch', async (req, res) => {
       for (const comic of chunk) {
         const docRef = userRef.collection('comics').doc(comic.id);
         const tombRef = userRef.collection('deleted_records').doc(`comic_${comic.id}`);
-        const payload = { ...comic, updatedAt: nowIso };
+        let payload: Record<string, any> = { ...comic, updatedAt: nowIso };
+        if (!isAdmin) {
+          const masterKey = String(payload.masterComicId || payload.id);
+          const masterDoc = masterDocsMap.get(masterKey);
+          if (masterDoc) {
+            payload = {
+              ...applyMasterImmutability(
+                payload,
+                masterDoc,
+                existingUserDocsMap.get(String(comic.id))
+              ),
+              id: comic.id,
+              updatedAt: nowIso,
+            };
+          }
+        }
         batch.set(docRef, payload, { merge: true });
         batch.delete(tombRef);
         if (isAdmin) {
@@ -1220,6 +1324,16 @@ collectionRouter.post('/api/sync', async (req, res) => {
     let pushedCount = 0;
     const nowIso = new Date().toISOString();
 
+    const syncIsAdmin = req.user!.role === 'admin';
+    const syncComicCandidateMasterIds = syncIsAdmin
+      ? []
+      : mutations
+          .filter((m) => m && m.entityType === 'comic' && m.operation === 'UPSERT' && m.payload)
+          .map((m) => String(m.payload?.masterComicId || m.entityId));
+    const syncMasterDocsMap = syncIsAdmin
+      ? new Map<string, Record<string, any>>()
+      : await loadMasterDocsMap(db, syncComicCandidateMasterIds);
+
     // 1. Process Client Pushes
     for (const mut of mutations) {
       if (!mut || !mut.entityType || !mut.entityId) continue;
@@ -1330,6 +1444,20 @@ collectionRouter.post('/api/sync', async (req, res) => {
           }
 
           if (comicToSave) {
+            if (!syncIsAdmin) {
+              const masterKey = String(comicToSave.masterComicId || comicId);
+              const masterDoc = syncMasterDocsMap.get(masterKey);
+              if (masterDoc) {
+                comicToSave = {
+                  ...applyMasterImmutability(
+                    comicToSave,
+                    masterDoc,
+                    existingDoc.exists ? existingDoc.data() : undefined
+                  ),
+                  id: comicId,
+                };
+              }
+            }
             if (comicToSave.readingStatus === 'Wishlist') {
               comicToSave.copiesOwned = 0;
               comicToSave.currentBoxId = -1;
@@ -1343,7 +1471,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
             const batch = db.batch();
             batch.set(comicRef, comicToSave, { merge: true });
             batch.delete(tombRef);
-            if (req.user!.role === 'admin') {
+            if (syncIsAdmin) {
               const masterRef = db.collection('master_comics').doc(comicId);
               batch.set(
                 masterRef,

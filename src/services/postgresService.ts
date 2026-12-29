@@ -32,7 +32,9 @@ async function request(path: string, options?: RequestInit) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error || `Database request failed (${response.status})`);
+    const err: Error & { status?: number } = new Error(body.error || `Database request failed (${response.status})`);
+    err.status = response.status;
+    throw err;
   }
   return response;
 }

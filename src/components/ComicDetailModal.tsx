@@ -114,7 +114,16 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   onViewSeriesInCatalog,
   onOpenGenerateWishlist,
 }) => {
-  const { isAdmin, isVip } = useAuth();
+  const { isAdmin, isVip, vipTier, userProfile } = useAuth();
+  const isMasterLocked = !isAdmin && Boolean(comic?.masterComicId);
+  const canProposeMetadataEdit =
+    !isAdmin && vipTier === 'archivist' && !userProfile.isBannedFromProposals;
+  const [showSuggestCorrection, setShowSuggestCorrection] = useState(false);
+  const [correctionField, setCorrectionField] = useState<string>('title');
+  const [correctionValue, setCorrectionValue] = useState<string>('');
+  const [correctionReason, setCorrectionReason] = useState<string>('');
+  const [isSubmittingProposal, setIsSubmittingProposal] = useState(false);
+  const [proposalFeedback, setProposalFeedback] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [activeDossierTab, setActiveDossierTab] = useState<'overview' | 'creators' | 'market' | 'art'>('overview');
   const [isUploadingCover, setIsUploadingCover] = useState(false);
@@ -246,6 +255,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     setCharSearch('');
     setShowCoverMenu(false);
     setCropperTargetField(null);
+    setShowSuggestCorrection(false);
+    setCorrectionField('title');
+    setCorrectionValue('');
+    setCorrectionReason('');
+    setProposalFeedback(null);
   };
 
   const handleCancelEdits = () => {
@@ -664,19 +678,58 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
 
     onUpdateComic({
       ...comic,
-      title: cleanTitle,
-      issueNumber: cleanIssue,
-      fullTitle: cleanFullTitle,
-      seriesName: seriesName.trim() || undefined,
-      publisher: publisher.trim() || comic.publisher,
-      genre: genre.trim(),
+      ...(isMasterLocked
+        ? {
+            // Preserve canonical Master Catalog metadata verbatim for non-admin users
+            title: comic.title,
+            issueNumber: comic.issueNumber,
+            fullTitle: comic.fullTitle,
+            seriesName: comic.seriesName,
+            publisher: comic.publisher,
+            genre: comic.genre,
+            format: comic.format,
+            sizeThickness: comic.sizeThickness,
+            volume: comic.volume,
+            event: comic.event,
+            publicationYear: comic.publicationYear,
+            publicationMonth: comic.publicationMonth,
+            publicationDate: comic.publicationDate,
+            writer: comic.writer,
+            artist: comic.artist,
+            coverArtist: comic.coverArtist,
+            creatorContributions: comic.creatorContributions,
+            characterAppearances: comic.characterAppearances,
+          }
+        : {
+            title: cleanTitle,
+            issueNumber: cleanIssue,
+            fullTitle: cleanFullTitle,
+            seriesName: seriesName.trim() || undefined,
+            publisher: publisher.trim() || comic.publisher,
+            genre: genre.trim(),
+            format,
+            sizeThickness: Number(thickness),
+            volume: volume.trim() || undefined,
+            event: event.trim() || undefined,
+            publicationYear: Number(publicationYear) || comic.publicationYear,
+            publicationMonth: publicationMonth.trim() || undefined,
+            publicationDate: formatIsoComicDate(
+              Number(publicationYear) || comic.publicationYear,
+              publicationMonth.trim() || undefined,
+              comic.publicationDate
+            ),
+            writer: writerContrib ? writerContrib.creatorName : comic.writer,
+            artist: artistContrib ? artistContrib.creatorName : comic.artist,
+            coverArtist: coverArtistContrib ? coverArtistContrib.creatorName : comic.coverArtist,
+            creatorContributions: contributions,
+            characterAppearances: characters,
+          }),
       readingStatus,
       readCount: Math.max(0, Number(readCount) || 0),
       userRating: userRating || undefined,
       currentBoxId: finalBoxId,
       proposedBoxId: finalProposedBoxId,
       condition,
-      format,
       purchasePrice: parsedPurchasePrice,
       estimatedValue: parsedEstimatedValue,
       previousEstimatedValue:
@@ -694,22 +747,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
       lockEstimatedValue,
       tags,
       notes: notes.trim() || undefined,
-      sizeThickness: Number(thickness),
       coverImage: trimmedCover,
       coverImageFull: trimmedFull,
       coverImageOverride: nextCoverOverride,
       coverImageFullOverride: nextFullOverride,
-      volume: volume.trim() || undefined,
-      event: event.trim() || undefined,
-      publicationYear: Number(publicationYear) || comic.publicationYear,
-      publicationMonth: publicationMonth.trim() || undefined,
-      publicationDate: formatIsoComicDate(Number(publicationYear) || comic.publicationYear, publicationMonth.trim() || undefined, comic.publicationDate),
       copiesOwned: readingStatus === 'Wishlist' ? 0 : Math.max(1, Number(copiesOwned) || 1),
-      writer: writerContrib ? writerContrib.creatorName : comic.writer,
-      artist: artistContrib ? artistContrib.creatorName : comic.artist,
-      coverArtist: coverArtistContrib ? coverArtistContrib.creatorName : comic.coverArtist,
-      creatorContributions: contributions,
-      characterAppearances: characters,
       lastReadDate:
         lastReadDate.trim() ||
         (readingStatus === 'Read' ? new Date().toISOString().split('T')[0] : comic.lastReadDate),
@@ -1613,6 +1655,123 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
             {/* Extended Edit Controls: Series, Title, Issue #, Volume, Event, Publisher, Genre, Year, Month, Reading History */}
             {isEditing && (
               <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                {isMasterLocked && (
+                  <div
+                    data-testid="master-locked-banner"
+                    className="p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Lock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
+                            Master Catalog Entry — Editing Personal Ownership Only
+                          </div>
+                          <p className="text-[11px] text-indigo-800 dark:text-indigo-300 mt-0.5 leading-snug">
+                            Bibliographic details (title, series, issue #, publisher, format, creators, characters) are locked to the shared Master Catalog. You can freely edit your box, reading status, copies owned, condition, price, notes, and tags.
+                          </p>
+                        </div>
+                      </div>
+
+                      {canProposeMetadataEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSuggestCorrection((prev) => !prev);
+                            setProposalFeedback(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                        >
+                          <Vote className="w-3.5 h-3.5" />
+                          <span>Suggest Master Correction</span>
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold border border-indigo-200 dark:border-indigo-700 shrink-0">
+                          <Crown className="w-3 h-3" />
+                          Archivist VIP (Tier 2) to propose edits
+                        </span>
+                      )}
+                    </div>
+
+                    {showSuggestCorrection && canProposeMetadataEdit && (
+                      <div className="pt-2 border-t border-indigo-200/70 dark:border-indigo-800/60 space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <select
+                            value={correctionField}
+                            onChange={(e) => setCorrectionField(e.target.value)}
+                            className="bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                          >
+                            <option value="title">Title</option>
+                            <option value="seriesName">Series Name</option>
+                            <option value="issueNumber">Issue #</option>
+                            <option value="volume">Volume</option>
+                            <option value="publisher">Publisher</option>
+                            <option value="publicationYear">Pub Year</option>
+                            <option value="publicationMonth">Release Month</option>
+                            <option value="genre">Genre</option>
+                            <option value="event">Crossover Event</option>
+                            <option value="format">Format</option>
+                            <option value="writer">Writer</option>
+                            <option value="artist">Artist</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={correctionValue}
+                            onChange={(e) => setCorrectionValue(e.target.value)}
+                            placeholder="Proposed corrected value..."
+                            className="sm:col-span-2 bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={correctionReason}
+                            onChange={(e) => setCorrectionReason(e.target.value)}
+                            placeholder="Reason / source for this correction (optional)..."
+                            className="flex-1 min-w-[180px] bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSubmittingProposal || !correctionValue.trim()}
+                            onClick={async () => {
+                              setIsSubmittingProposal(true);
+                              setProposalFeedback(null);
+                              try {
+                                const proposedVal =
+                                  correctionField === 'publicationYear'
+                                    ? Number(correctionValue) || correctionValue
+                                    : correctionValue.trim();
+                                await submitProposal({
+                                  proposalType: 'metadata_edit',
+                                  masterComicId: comic.masterComicId || comic.id,
+                                  proposedChanges: { [correctionField]: proposedVal },
+                                  reason: correctionReason.trim() || undefined,
+                                });
+                                setProposalFeedback('✓ Submitted correction proposal to Community Voting.');
+                                setCorrectionValue('');
+                                setCorrectionReason('');
+                              } catch (err: any) {
+                                setProposalFeedback(`Error: ${err?.message || 'Could not submit proposal.'}`);
+                              } finally {
+                                setIsSubmittingProposal(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {isSubmittingProposal ? 'Submitting...' : 'Submit Proposal'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {proposalFeedback && (
+                      <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        {proposalFeedback}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Read Count</label>
@@ -1644,10 +1803,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       data-testid="edit-publisher-input"
                       type="text"
                       list="comic-publisher-datalist"
+                      disabled={isMasterLocked}
                       value={publisher}
                       onChange={(e) => setPublisher(e.target.value)}
                       placeholder="e.g. Marvel Comics"
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <datalist id="comic-publisher-datalist">
                       {availablePublishers.map((p) => (
@@ -1661,10 +1821,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       data-testid="edit-genre-input"
                       type="text"
                       list="comic-genre-datalist"
+                      disabled={isMasterLocked}
                       value={genre}
                       onChange={(e) => setGenre(e.target.value)}
                       placeholder="e.g. Superhero, Sci-Fi, Horror"
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <datalist id="comic-genre-datalist">
                       {availableGenres.map((g) => (
@@ -1680,10 +1841,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <input
                       type="text"
                       list="comic-series-datalist"
+                      disabled={isMasterLocked}
                       value={seriesName}
                       onChange={(e) => setSeriesName(e.target.value)}
                       placeholder="e.g. The Amazing Spider-Man (1963 - 1998)"
-                      className="w-full bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-800 rounded-lg px-2.5 py-1.5 text-xs text-indigo-950 dark:text-indigo-200 font-medium"
+                      className="w-full bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-800 rounded-lg px-2.5 py-1.5 text-xs text-indigo-950 dark:text-indigo-200 font-medium disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <datalist id="comic-series-datalist">
                       {availableSeriesOptions.map((s) => (
@@ -1696,10 +1858,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Comic Title</label>
                     <input
                       type="text"
+                      disabled={isMasterLocked}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="e.g. X-Factor"
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -1709,10 +1872,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Issue #</label>
                     <input
                       type="text"
+                      disabled={isMasterLocked}
                       value={issueNumber}
                       onChange={(e) => setIssueNumber(e.target.value)}
                       placeholder="e.g. 1, -1, 300, 1A"
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-bold"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-bold disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
 
@@ -1720,10 +1884,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Volume</label>
                     <input
                       type="text"
+                      disabled={isMasterLocked}
                       value={volume}
                       onChange={(e) => setVolume(e.target.value)}
                       placeholder="e.g. Vol. 1 or 2011"
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
 
@@ -1731,10 +1896,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <label className="block text-[11px] font-bold text-purple-700 dark:text-purple-400 mb-1">Crossover Event</label>
                     <input
                       type="text"
+                      disabled={isMasterLocked}
                       value={event}
                       onChange={(e) => setEvent(e.target.value)}
                       placeholder="e.g. Secret Wars, Civil War"
-                      className="w-full bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-800 rounded-lg px-2.5 py-1.5 text-xs text-purple-900 dark:text-purple-300 font-medium"
+                      className="w-full bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-800 rounded-lg px-2.5 py-1.5 text-xs text-purple-900 dark:text-purple-300 font-medium disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -1744,18 +1910,20 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Pub Year</label>
                     <input
                       type="number"
+                      disabled={isMasterLocked}
                       value={publicationYear}
                       onChange={(e) => setPublicationYear(Number(e.target.value))}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Release Month</label>
                     <select
+                      disabled={isMasterLocked}
                       value={publicationMonth}
                       onChange={(e) => setPublicationMonth(e.target.value)}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <option value="">(None)</option>
                       {MONTH_NAMES.map((m) => (
@@ -1925,7 +2093,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       <span className="text-[10px] bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-bold px-1.5 py-0.2 rounded uppercase tracking-wider">
                         {item.roleName}
                       </span>
-                      {isEditing && (
+                      {isEditing && !isMasterLocked && (
                         <button
                           type="button"
                           onClick={() => handleRemoveContribution(item)}
@@ -1941,7 +2109,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
               </div>
 
               {/* Add New Creator Contribution in Edit Mode */}
-              {isEditing && (
+              {isEditing && !isMasterLocked && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 p-2.5 rounded-xl">
                   <input
                     type="text"
@@ -2046,7 +2214,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       }`}>
                         {char.appearanceType || 'Supporting'}
                       </span>
-                      {isEditing && (
+                      {isEditing && !isMasterLocked && (
                         <button
                           type="button"
                           onClick={() => handleRemoveCharacter(char)}
@@ -2062,7 +2230,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
               </div>
 
               {/* Add New Character in Edit Mode */}
-              {isEditing && (
+              {isEditing && !isMasterLocked && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50 p-2.5 rounded-xl">
                   <input
                     type="text"
@@ -2192,9 +2360,10 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     Format
                   </label>
                   <select
+                    disabled={isMasterLocked}
                     value={format}
                     onChange={(e) => handleFormatChange(e.target.value as ComicFormat)}
-                    className="w-full h-[30px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-100 font-semibold"
+                    className="w-full h-[30px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-100 font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {COMIC_FORMATS.map((fmt) => (
                       <option key={fmt} value={fmt}>

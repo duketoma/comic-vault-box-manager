@@ -38,6 +38,50 @@ export interface SceneContext {
 }
 
 /**
+ * Attempt WebGLRenderer creation with progressive attribute fallbacks so devices
+ * with strict GPU/driver limits or software rendering can still initialize 3D view.
+ */
+function createWebGLRenderer(
+  canvas: HTMLCanvasElement,
+  isMobile: boolean
+): THREE.WebGLRenderer {
+  const attempts: THREE.WebGLRendererParameters[] = [
+    {
+      canvas,
+      alpha: false,
+      antialias: !isMobile,
+      powerPreference: 'high-performance',
+    },
+    {
+      canvas,
+      alpha: false,
+      antialias: false,
+      powerPreference: 'default',
+      failIfMajorPerformanceCaveat: false,
+    },
+    {
+      canvas,
+      alpha: true,
+      antialias: false,
+      failIfMajorPerformanceCaveat: false,
+    },
+  ];
+
+  let lastError: unknown = null;
+  for (const options of attempts) {
+    try {
+      return new THREE.WebGLRenderer(options);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  const detail =
+    lastError instanceof Error ? lastError.message : 'Unable to create WebGL context.';
+  throw new Error(detail);
+}
+
+/**
  * Initialize a Three.js scene for the 3D Collector's Vault Room
  */
 export function initializeScene(
@@ -65,13 +109,8 @@ export function initializeScene(
   camera.position.set(5, 7, 12);
   camera.lookAt(0, 0, 0);
 
-  // Renderer setup
-  const renderer = new THREE.WebGLRenderer({ 
-    canvas, 
-    alpha: false,
-    antialias: !isMobile,
-    powerPreference: 'high-performance', 
-  });
+  // Renderer setup with graceful fallback
+  const renderer = createWebGLRenderer(canvas, isMobile);
 
   renderer.setSize(width, height, false);
   renderer.setPixelRatio(pixelRatio);
@@ -372,24 +411,45 @@ export function getNormalizedCoordinates(
 }
 
 /**
- * Dispose of all renderer resources
+ * Recursively dispose geometries, materials, and attached map textures for an Object3D subtree
+ * and detach it from its parent.
  */
-export function disposeScene(context: SceneContext) {
-  const { renderer, scene, controls } = context;
+export function disposeObjectTree(root: THREE.Object3D): void {
   const disposeMaterial = (m: THREE.Material) => {
     if ('map' in m && m.map instanceof THREE.Texture) m.map.dispose();
     m.dispose();
   };
-  controls.dispose();
 
-  scene.traverse((object) => {
+  root.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.geometry?.dispose();
-      if (Array.isArray(object.material)) object.material.forEach(disposeMaterial);
-      else if (object.material) disposeMaterial(object.material);
+      if (Array.isArray(object.material)) {
+        object.material.forEach(disposeMaterial);
+      } else if (object.material) {
+        disposeMaterial(object.material);
+      }
     }
   });
 
+  if (root.parent) {
+    root.parent.remove(root);
+  }
+}
+
+/**
+ * Dispose of all renderer resources and release the WebGL context slot immediately
+ */
+export function disposeScene(context: SceneContext) {
+  const { renderer, scene, controls } = context;
+  controls.dispose();
+
+  disposeObjectTree(scene);
+
   scene.clear();
   renderer.dispose();
+  try {
+    renderer.forceContextLoss();
+  } catch {
+    // ignore if context was already lost or unavailable
+  }
 }

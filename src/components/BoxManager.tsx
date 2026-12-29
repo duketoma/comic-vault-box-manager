@@ -388,19 +388,28 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
 
   // 3D Visualizer
   const handleOpen3DViewer = async (box: StorageBox) => {
+    const localOrdered = sortComicsByBoxOrder(comics.filter((c) => c.currentBoxId === box.id));
     setSelected3DBox(box);
+    setBox3DComics(localOrdered);
     setIs3DViewerOpen(true);
     setIs3DLoading(true);
 
     try {
-      // Fetch ordered comics from backend
+      // Fetch ordered comics from backend and only update state if contents differ
       const result = await fetchBoxComics(box.id);
-      setBox3DComics(sortComicsByBoxOrder(result.comics));
+      const fetchedOrdered = sortComicsByBoxOrder(result.comics);
+      const isSame =
+        fetchedOrdered.length === localOrdered.length &&
+        fetchedOrdered.every(
+          (c, idx) =>
+            c.id === localOrdered[idx].id &&
+            c.updatedAt === localOrdered[idx].updatedAt
+        );
+      if (!isSame) {
+        setBox3DComics(fetchedOrdered);
+      }
     } catch (error) {
       console.error('Failed to fetch comics for 3D viewer:', error);
-      // Fall back to local comics filtered by box
-      const localComics = comics.filter((c) => c.currentBoxId === box.id);
-      setBox3DComics(sortComicsByBoxOrder(localComics));
     } finally {
       setIs3DLoading(false);
     }

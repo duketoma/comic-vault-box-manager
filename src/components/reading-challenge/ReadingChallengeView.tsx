@@ -32,6 +32,7 @@ import { ChallengeInsightsView } from './ChallengeInsightsView';
 import { ChallengeHistoryList } from './ChallengeHistoryList';
 import { isComicEligibleForChallenge } from '../../utils/challengeCriteriaEngine';
 import { computeTBRMilestones } from '../../utils/challengeMilestones';
+import { useAuth } from '../../context/AuthContext';
 
 interface ReadingChallengeViewProps {
   comics: ComicBook[];
@@ -56,6 +57,7 @@ export const ReadingChallengeView: React.FC<ReadingChallengeViewProps> = ({
   initialCriterion,
   onClearInitialCriterion,
 }) => {
+  const { firebaseUser } = useAuth();
   const [activeChallenge, setActiveChallenge] = useState<ReadingChallengeSummary | null>(null);
   const [history, setHistory] = useState<ChallengeHistorySummary[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -107,8 +109,10 @@ export const ReadingChallengeView: React.FC<ReadingChallengeViewProps> = ({
   }, []);
 
   useEffect(() => {
+    setActiveChallenge(null);
+    setHistory([]);
     loadData();
-  }, [loadData]);
+  }, [loadData, firebaseUser?.uid]);
 
   const handleChallengeStarted = (newChallenge: ReadingChallengeSummary) => {
     setActiveChallenge(newChallenge);
