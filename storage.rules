@@ -60,5 +60,11 @@ service firebase.storage {
       allow read: if isAuthenticated();
       allow write: if isAdmin();
     }
+
+    // 5. Canonical Publisher Logos (Compressed .webp max 250 KB; publicly readable for <img> tags, writable by Admin)
+    match /publishers/logos/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidWebpUpload(250 * 1024);
+    }
   }
 }

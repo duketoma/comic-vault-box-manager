@@ -75,7 +75,7 @@ test.describe('Series Collection Completion Tracking', () => {
     await page.goto('/');
 
     // Navigate to Stats tab
-    const statsTab = page.getByRole('button', { name: /Reading & Box Stats/i });
+    const statsTab = page.getByRole('button', { name: /Archive Stats/i });
     await statsTab.click();
 
     await expect(page.getByText('Total Collection')).toBeVisible({ timeout: 15000 });
@@ -106,7 +106,7 @@ test.describe('Series Collection Completion Tracking', () => {
     await page.goto('/');
 
     // Navigate to Stats tab
-    const statsTab = page.getByRole('button', { name: /Reading & Box Stats/i });
+    const statsTab = page.getByRole('button', { name: /Archive Stats/i });
     await statsTab.click();
 
     // Switch to Series Completion sub-tab
@@ -131,7 +131,7 @@ test.describe('Series Collection Completion Tracking', () => {
     await page.goto('/');
 
     // Navigate to Stats tab
-    const statsTab = page.getByRole('button', { name: /Reading & Box Stats/i });
+    const statsTab = page.getByRole('button', { name: /Archive Stats/i });
     await statsTab.click();
 
     // Switch to Series Completion sub-tab

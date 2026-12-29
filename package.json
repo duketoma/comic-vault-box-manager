@@ -11,6 +11,7 @@
     "db:migrate-firestore:dry-run": "tsx scripts/migrate-postgres-to-firestore.mjs --dry-run",
     "storage:upload-webp": "tsx scripts/upload-compressed-webp-to-firebase.mjs",
     "storage:upload-webp:dry-run": "tsx scripts/upload-compressed-webp-to-firebase.mjs --dry-run",
+    "seed:publishers": "tsx scripts/seed-publisher-logos.ts",
     "test:migrations": "tsx server/tests/firestoreMigration.test.ts && tsx server/tests/webpMasterUploadPipeline.test.ts",
     "test:proposals": "tsx server/tests/votingQuorum.test.ts",
     "test:boxes": "tsx server/tests/boxUtils.test.ts",

@@ -21,7 +21,9 @@ import {
   Tag,
   Edit3,
   Check,
+  Building2,
 } from 'lucide-react';
+import { AdminPublishersPanel } from './AdminPublishersPanel';
 import {
   AdminUserSummary,
   CatalogProposal,
@@ -49,13 +51,14 @@ import {
 import {
   CREATOR_ROLES,
   ComicBook,
+  PublisherProfile,
   SeriesIssueTotal,
   SeriesStatus,
 } from '../types';
 import { parseIntegerIssueNumber, isAnnualComic } from '../utils/comicSortUtils';
 import { useAuth } from '../context/AuthContext';
 
-type AdminTab = 'proposals' | 'series_totals' | 'creators_roles' | 'users' | 'audit';
+type AdminTab = 'proposals' | 'series_totals' | 'publishers' | 'creators_roles' | 'users' | 'audit';
 
 interface MergedSeriesEntry {
   key: string;
@@ -90,6 +93,10 @@ interface AdminPortalModalProps {
   comics?: ComicBook[];
   seriesTotals?: SeriesIssueTotal[];
   creatorTypes?: string[];
+  publishers?: PublisherProfile[];
+  initialTab?: AdminTab;
+  initialPublisherName?: string | null;
+  onPublishersChanged?: (next: PublisherProfile[]) => void;
   onSeriesTotalsChanged?: (nextTotals: SeriesIssueTotal[]) => void;
   onCollectionMetadataMutated?: () => Promise<void> | void;
 }
@@ -105,11 +112,21 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
   comics = [],
   seriesTotals = [],
   creatorTypes = [],
+  publishers = [],
+  initialTab,
+  initialPublisherName = null,
+  onPublishersChanged,
   onSeriesTotalsChanged,
   onCollectionMetadataMutated,
 }) => {
   const { isAdmin } = useAuth();
-  const [activeTab, setActiveTab] = useState<AdminTab>('proposals');
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab || 'proposals');
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   // Proposals State
   const [proposals, setProposals] = useState<CatalogProposal[]>([]);
@@ -798,6 +815,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
           {([
             { id: 'proposals', label: 'Community Proposals', icon: Vote },
             { id: 'series_totals', label: 'Series Totals', icon: Layers },
+            { id: 'publishers', label: 'Publishers', icon: Building2 },
             { id: 'creators_roles', label: 'Creators & Roles', icon: UserCog },
             { id: 'users', label: 'User Management', icon: Users },
             { id: 'audit', label: 'Audit Trail & Rollback', icon: FileText },
@@ -855,6 +873,18 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
 
         {/* Main Tab Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+
+          {/* TAB: Publishers */}
+          {activeTab === 'publishers' && (
+            <AdminPublishersPanel
+              publishers={publishers}
+              comics={comics}
+              seriesTotals={seriesTotals}
+              initialPublisherName={initialPublisherName}
+              onPublishersChanged={(next) => onPublishersChanged?.(next)}
+              onFeedback={setFeedbackMessage}
+            />
+          )}
 
           {/* TAB 1: Proposals Moderation */}
           {activeTab === 'proposals' && (

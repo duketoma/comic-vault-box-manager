@@ -1,0 +1,180 @@
+[
+  {
+    "slug": "aircel-comics",
+    "name": "Aircel Comics",
+    "aliases": [
+      "Aircel"
+    ],
+    "logoUrl": "/publisher-logos/aircel-comics.webp",
+    "accentColor": "#DC2626",
+    "blurb": "Founded in 1985, Aircel Comics became a cult favorite independent publisher known for black-and-white action, horror, and sci-fi series like Elflord and Samurai. Its bold creator-owned slate helped shape the mid-1980s indie comic boom before later joining Malibu Graphics.",
+    "foundedYear": 1985,
+    "headquarters": "Canada",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "amalgam-comics",
+    "name": "Amalgam Comics",
+    "aliases": [
+      "Amalgam"
+    ],
+    "logoUrl": "/publisher-logos/amalgam-comics.webp",
+    "accentColor": "#7C3AED",
+    "blurb": "Created as a historic 1996 crossover imprint shared by DC Comics and Marvel Comics, Amalgam merged iconic heroes and villains into mash-up characters like Dark Claw and Super-Soldier. Across two brief publishing waves, it produced some of the most memorable one-shots of the 1990s.",
+    "foundedYear": 1996,
+    "headquarters": "New York, NY",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "apple-comics",
+    "name": "Apple Comics",
+    "aliases": [
+      "Apple",
+      "Apple Press"
+    ],
+    "logoUrl": "/publisher-logos/apple-comics.webp",
+    "accentColor": "#16A34A",
+    "blurb": "Apple Comics launched in 1986 as a Chicago-based independent press championing diverse genres from war drama to sci-fi and underground fantasy. Titles such as Vietnam Journal and its creator-driven anthologies earned critical acclaim for grounded storytelling.",
+    "foundedYear": 1986,
+    "headquarters": "Chicago, IL",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "continuity-comics",
+    "name": "Continuity Comics",
+    "aliases": [
+      "Continuity"
+    ],
+    "logoUrl": "/publisher-logos/continuity-comics.webp",
+    "accentColor": "#D97706",
+    "blurb": "Founded by legendary artist Neal Adams in 1984, Continuity Comics showcased kinetic illustration and ambitious superhero sagas like Megalith, Bucky O’Hare, and Armor. Its high-energy artwork and Deathwatch 2000 event left a lasting mark on independent 1980s and 1990s comics.",
+    "foundedYear": 1984,
+    "headquarters": "New York, NY",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "dark-horse-comics",
+    "name": "Dark Horse Comics",
+    "aliases": [
+      "Dark Horse"
+    ],
+    "logoUrl": "/publisher-logos/dark-horse-comics.webp",
+    "accentColor": "#1E293B",
+    "blurb": "Established in 1986 by Mike Richardson, Dark Horse Comics rose to become North America’s powerhouse home for creator-owned epics and acclaimed licensed worlds. From Hellboy and Sin City to Aliens and Star Wars, it helped redefine what independent publishing could achieve.",
+    "foundedYear": 1986,
+    "headquarters": "Milwaukie, OR",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "dc-comics",
+    "name": "DC Comics",
+    "aliases": [
+      "DC",
+      "DC Entertainment",
+      "Detective Comics",
+      "National Comics"
+    ],
+    "logoUrl": "/publisher-logos/dc-comics.webp",
+    "accentColor": "#0476F2",
+    "blurb": "Tracing its roots to 1934, DC Comics pioneered the modern superhero genre with icons like Superman, Batman, and Wonder Woman. Spanning Golden Age legends, Crisis crossovers, and Vertigo’s literary breakthroughs, its universe remains a cornerstone of comic book history.",
+    "foundedYear": 1934,
+    "headquarters": "Burbank, CA",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "defiant-comics",
+    "name": "Defiant Comics",
+    "aliases": [
+      "Defiant"
+    ],
+    "logoUrl": "/publisher-logos/defiant-comics.webp",
+    "accentColor": "#B91C1C",
+    "blurb": "Launched in 1993 by former Marvel editor-in-chief Jim Shooter, Defiant Comics set out to build a tightly interwoven superhero universe with Warriors of Plasm and Charlemagne. Though short-lived, its ambitious world-building and polished production made it a notable chapter in the 1990s comics boom.",
+    "foundedYear": 1993,
+    "headquarters": "New York, NY",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "eagle-comics",
+    "name": "Eagle Comics",
+    "aliases": [
+      "Eagle"
+    ],
+    "logoUrl": "/publisher-logos/eagle-comics.webp",
+    "accentColor": "#0284C7",
+    "blurb": "Eagle Comics brought landmark British science fiction and action strips—most famously Judge Dredd and Rogue Trooper—to North American direct-market readers in the 1980s. Its vibrant reprints introduced a generation of American fans to 2000 AD talent and gritty European storytelling.",
+    "foundedYear": 1983,
+    "headquarters": "United Kingdom",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "image-comics",
+    "name": "Image Comics",
+    "aliases": [
+      "Image"
+    ],
+    "logoUrl": "/publisher-logos/image-comics.webp",
+    "accentColor": "#2563EB",
+    "blurb": "Founded in 1992 by seven superstar artists leaving Marvel, Image Comics revolutionized the industry around true creator ownership and blockbuster visuals. From Spawn and Savage Dragon to Saga and Invincible, it continues to be the premier launchpad for bold, uncompromised storytelling.",
+    "foundedYear": 1992,
+    "headquarters": "Portland, OR",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "malibu-comics",
+    "name": "Malibu Comics",
+    "aliases": [
+      "Malibu",
+      "Malibu Graphics",
+      "Ultraverse"
+    ],
+    "logoUrl": "/publisher-logos/malibu-comics.webp",
+    "accentColor": "#EA580C",
+    "blurb": "Starting in 1986, Malibu Comics grew from an indie distributor into a major 1990s player with pioneering color technology, licensed hits like Men in Black, and the ambitious Ultraverse superhero line. Before its 1994 acquisition by Marvel, Malibu also helped launch the earliest Image Comics titles.",
+    "foundedYear": 1986,
+    "headquarters": "Calabasas, CA",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "marvel-comics",
+    "name": "Marvel Comics",
+    "aliases": [
+      "Marvel",
+      "Marvel Entertainment",
+      "Timely Comics",
+      "Atlas Comics"
+    ],
+    "logoUrl": "/publisher-logos/marvel-comics.webp",
+    "accentColor": "#ED1D24",
+    "blurb": "Originally founded as Timely Comics in 1939, Marvel sparked a storytelling revolution in the 1960s with flawed, relatable heroes like Spider-Man, the X-Men, and the Fantastic Four. Known as the House of Ideas, its interconnected universe spans decades of iconic creators and landmark events.",
+    "foundedYear": 1939,
+    "headquarters": "New York, NY",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  },
+  {
+    "slug": "power-records",
+    "name": "Power Records",
+    "aliases": [
+      "Power Records Comics",
+      "Peter Pan Records"
+    ],
+    "logoUrl": "/publisher-logos/power-records.webp",
+    "accentColor": "#E11D48",
+    "blurb": "A beloved label of Peter Pan Records during the 1970s, Power Records paired dramatized vinyl audio adventures with illustrated book-and-record comics. Featuring heroes like Spider-Man, Batman, and Star Trek, these nostalgic editions brought comic books to life with full voice casts and sound effects.",
+    "foundedYear": 1974,
+    "headquarters": "Newark, NJ",
+    "createdAt": "2026-12-29T19:48:23.309Z",
+    "updatedAt": "2026-12-29T19:48:23.309Z"
+  }
+]

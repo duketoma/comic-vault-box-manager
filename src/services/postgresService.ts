@@ -2,6 +2,7 @@ import {
   BatchValuationStatus,
   ComicBook,
   ComicValuationResult,
+  PublisherProfile,
   SeriesIssueTotal,
   StorageBox,
   ValuationScope,
@@ -501,4 +502,59 @@ export async function revertComicCoverToMaster(payload: {
     body: JSON.stringify(payload),
   });
   return response.json();
+}
+
+/**
+ * Fetches canonical publisher profiles (logos, accent colors, editorial blurbs).
+ */
+export async function fetchPublishers(): Promise<PublisherProfile[]> {
+  const response = await request('/api/publishers');
+  const data = (await response.json()) as { publishers?: PublisherProfile[] };
+  return Array.isArray(data?.publishers) ? data.publishers : [];
+}
+
+/**
+ * Creates or updates a canonical publisher profile (Admin only).
+ */
+export async function savePublisherProfile(
+  slug: string,
+  profile: Partial<PublisherProfile>
+): Promise<PublisherProfile> {
+  const response = await request(`/api/publishers/${encodeURIComponent(slug)}`, {
+    method: 'PUT',
+    body: JSON.stringify(profile),
+  });
+  const data = (await response.json()) as { publisher: PublisherProfile };
+  return data.publisher;
+}
+
+/**
+ * Uploads and normalizes a publisher logo via server sharp pipeline (Admin only).
+ */
+export async function uploadPublisherLogo(
+  slug: string,
+  imageBufferBase64: string,
+  name?: string
+): Promise<{
+  success: boolean;
+  logoUrl: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  hasAlpha: boolean;
+}> {
+  const response = await request(`/api/publishers/${encodeURIComponent(slug)}/logo`, {
+    method: 'POST',
+    body: JSON.stringify({ imageBufferBase64, name }),
+  });
+  return response.json();
+}
+
+/**
+ * Deletes a canonical publisher profile (Admin only).
+ */
+export async function deletePublisherProfile(slug: string): Promise<void> {
+  await request(`/api/publishers/${encodeURIComponent(slug)}`, {
+    method: 'DELETE',
+  });
 }

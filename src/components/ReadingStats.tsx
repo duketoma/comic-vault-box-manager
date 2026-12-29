@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { ComicBook, SeriesIssueTotal, StorageBox } from '../types';
+import { ComicBook, PublisherProfile, SeriesIssueTotal, StorageBox } from '../types';
+import { PublisherShowcase } from './PublisherShowcase';
+import { findPublisherProfile, slugifyPublisher } from '../utils/publisherUtils';
 import { sortBoxes } from '../utils/boxUtils';
 import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import { 
@@ -50,7 +52,8 @@ import {
   Copy,
   Check,
   ExternalLink,
-  ArrowUpDown
+  ArrowUpDown,
+  Building2
 } from 'lucide-react';
 import { 
   isAnnualComic,
@@ -69,7 +72,12 @@ interface ReadingStatsProps {
   onStartEventChallenge?: (eventName: string) => void;
   onStartCreatorChallenge?: (creatorName: string) => void;
   onStartCharacterChallenge?: (characterName: string) => void;
-  initialSubTab?: 'events' | 'series' | 'creators' | 'characters' | 'achievements' | 'general';
+  initialSubTab?: 'events' | 'series' | 'creators' | 'characters' | 'publishers' | 'achievements' | 'general';
+  publishers?: PublisherProfile[];
+  initialSelectedPublisher?: string | null;
+  onClearInitialSelectedPublisher?: () => void;
+  onViewPublisherInCatalog?: (publisherName: string, creatorName?: string) => void;
+  onOpenAdminPublishers?: (publisherName?: string) => void;
 }
 
 const COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16'];
@@ -156,10 +164,15 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
   onStartEventChallenge,
   onStartCreatorChallenge,
   onStartCharacterChallenge,
-  initialSubTab = 'events' 
+  initialSubTab = 'events',
+  publishers = [],
+  initialSelectedPublisher = null,
+  onClearInitialSelectedPublisher,
+  onViewPublisherInCatalog,
+  onOpenAdminPublishers,
 }) => {
   // Navigation & Sub-Tab State
-  const [activeStatsTab, setActiveStatsTab] = useState<'events' | 'series' | 'creators' | 'characters' | 'achievements' | 'general'>(initialSubTab);
+  const [activeStatsTab, setActiveStatsTab] = useState<'events' | 'series' | 'creators' | 'characters' | 'publishers' | 'achievements' | 'general'>(initialSubTab);
 
   const prevInitialSubTabRef = useRef(initialSubTab);
   useEffect(() => {
@@ -247,10 +260,16 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
     const creatorSet = new Set<string>();
     const characterSet = new Set<string>();
     const eventSet = new Set<string>();
+    const publisherSet = new Set<string>();
 
     for (const c of comics) {
       const s = c.seriesName?.trim() || c.title?.trim();
       if (s) seriesSet.add(s.toLowerCase());
+
+      if (c.publisher?.trim() && c.readingStatus !== 'Wishlist') {
+        const matched = findPublisherProfile(c.publisher, publishers);
+        publisherSet.add(matched?.slug || slugifyPublisher(c.publisher));
+      }
 
       if (c.event?.trim()) eventSet.add(c.event.trim());
 
@@ -287,8 +306,9 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
       seriesCount: seriesSet.size,
       creatorsCount: creatorSet.size,
       charactersCount: characterSet.size,
+      publishersCount: publisherSet.size,
     };
-  }, [comics]);
+  }, [comics, publishers]);
 
   // -------------------------------------------------------------
   // 1. EVENT COLLECTION DATA & ANALYTICS
@@ -1466,6 +1486,24 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
           {subTabCounts.charactersCount > 0 && (
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${activeStatsTab === 'characters' ? 'bg-slate-700 dark:bg-indigo-800 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}`}>
               {subTabCounts.charactersCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveStatsTab('publishers')}
+          data-testid="stats-tab-publishers"
+          className={`flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+            activeStatsTab === 'publishers'
+              ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-sm'
+              : 'text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+          }`}
+        >
+          <Building2 className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>Publishers</span>
+          {subTabCounts.publishersCount > 0 && (
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${activeStatsTab === 'publishers' ? 'bg-slate-700 dark:bg-indigo-800 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}`}>
+              {subTabCounts.publishersCount}
             </span>
           )}
         </button>
@@ -3957,6 +3995,23 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
           </div>
 
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* SECTION: PUBLISHER SHOWCASE */}
+      {/* ========================================================================= */}
+      {activeStatsTab === 'publishers' && (
+        <PublisherShowcase
+          comics={comics}
+          boxes={boxes}
+          seriesTotals={seriesTotals}
+          publisherProfiles={publishers}
+          initialSelectedPublisher={initialSelectedPublisher}
+          onClearInitialSelectedPublisher={onClearInitialSelectedPublisher}
+          onViewPublisherInCatalog={onViewPublisherInCatalog}
+          onViewSeriesInCatalog={onViewSeriesInCatalog}
+          onOpenAdminPublishers={onOpenAdminPublishers}
+        />
       )}
 
     </div>

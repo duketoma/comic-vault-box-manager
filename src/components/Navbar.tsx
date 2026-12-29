@@ -612,7 +612,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <BarChart3 className="w-4 h-4" />
-              <span><span className="hidden sm:inline lg:hidden xl:inline">Reading & </span>Box Stats</span>
+              <span>Archive Stats</span>
             </button>
 
             <button

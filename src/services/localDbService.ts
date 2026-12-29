@@ -1,4 +1,4 @@
-import { ComicBook, ReadingStatus, SeriesIssueTotal, StorageBox } from '../types';
+import { ComicBook, PublisherProfile, ReadingStatus, SeriesIssueTotal, StorageBox } from '../types';
 import { DEFAULT_BOXES, INITIAL_COMICS, isSampleComicId } from '../data/initialData';
 import { sortBoxes } from '../utils/boxUtils';
 import { prepareComic } from './postgresService';
@@ -844,4 +844,38 @@ export async function applyServerSyncResponse(
   });
 
   return readSnapshotFromDb(db);
+}
+
+/**
+ * Reads cached canonical publisher profiles from IndexedDB metadata store.
+ */
+export async function loadCachedPublishers(): Promise<PublisherProfile[]> {
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction([STORE_META], 'readonly');
+    const rec = await getFromStore<{ key: string; value: PublisherProfile[] }>(
+      tx.objectStore(STORE_META),
+      'publishers_cache'
+    );
+    return Array.isArray(rec?.value) ? rec.value : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists canonical publisher profiles into IndexedDB metadata store for offline access.
+ */
+export async function saveCachedPublishers(publishers: PublisherProfile[]): Promise<void> {
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction([STORE_META], 'readwrite');
+    tx.objectStore(STORE_META).put({ key: 'publishers_cache', value: publishers });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('Failed to cache publishers in IndexedDB:', err);
+  }
 }

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback } from 'react';
-import { ComicBook, StorageBox, SeriesIssueTotal, COMIC_FORMATS } from '../types';
+import { ComicBook, PublisherProfile, StorageBox, SeriesIssueTotal, COMIC_FORMATS } from '../types';
+import { findPublisherProfile } from '../utils/publisherUtils';
 import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import { sortBoxes } from '../utils/boxUtils';
 import { formatPublicationDate, getMonthIndex, getNormalizedComicDate, MONTH_NAMES } from '../utils/dateUtils';
@@ -154,6 +155,8 @@ export interface CollectionCatalogProps {
   filters?: CatalogFilters;
   onUpdateFilters?: React.Dispatch<React.SetStateAction<CatalogFilters>>;
   uiStylePrefs?: UiStylePreferences;
+  publisherProfiles?: PublisherProfile[];
+  onViewPublisherShowcase?: (publisherName: string) => void;
 }
 
 interface CatalogMetadataCache {
@@ -221,6 +224,8 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   filters,
   onUpdateFilters,
   uiStylePrefs = DEFAULT_UI_STYLE_PREFS,
+  publisherProfiles = [],
+  onViewPublisherShowcase,
 }) => {
   const MAX_PUBLISH_YEAR = MAX_CATALOG_PUBLISH_YEAR;
   const [internalFilters, setInternalFilters] = useState<CatalogFilters>(DEFAULT_CATALOG_FILTERS);
@@ -710,10 +715,144 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   if (startDate || endDate) activeFilterChips.push({ key: 'date', label: `Date: ${startDate || '...'} → ${endDate || '...'}`, onClear: () => { setStartDate(''); setEndDate(''); } });
   const activeDrawerFilterCount = activeFilterChips.length;
 
+  const matchedPublisherProfile = useMemo(() => {
+    if (selectedPublisher === 'all') return null;
+    return findPublisherProfile(selectedPublisher, publisherProfiles);
+  }, [selectedPublisher, publisherProfiles]);
+
+  const localPublisherLogoFallback = matchedPublisherProfile?.slug
+    ? `/publisher-logos/${matchedPublisherProfile.slug}.webp`
+    : null;
+  const [bannerLogoSrc, setBannerLogoSrc] = useState<string | null>(
+    matchedPublisherProfile?.logoUrl || localPublisherLogoFallback
+  );
+  const [bannerLogoTriedFallback, setBannerLogoTriedFallback] = useState(false);
+
+  useEffect(() => {
+    setBannerLogoSrc(matchedPublisherProfile?.logoUrl || localPublisherLogoFallback);
+    setBannerLogoTriedFallback(false);
+  }, [matchedPublisherProfile?.logoUrl, localPublisherLogoFallback]);
+
+  const selectedPublisherStats = useMemo(() => {
+    if (selectedPublisher === 'all') return null;
+    let owned = 0;
+    let read = 0;
+    const seriesSet = new Set<string>();
+    for (let i = 0; i < comics.length; i++) {
+      const c = comics[i];
+      if (!c || c.publisher !== selectedPublisher || c.readingStatus === 'Wishlist') continue;
+      owned++;
+      if (c.readingStatus === 'Read') read++;
+      const s = (c.seriesName || c.title || '').trim().toLowerCase();
+      if (s) seriesSet.add(s);
+    }
+    return {
+      owned,
+      readPct: owned > 0 ? Math.round((read / owned) * 100) : 0,
+      seriesCount: seriesSet.size,
+    };
+  }, [selectedPublisher, comics]);
+
   return (
     <div className="space-y-5">
+      {/* Publisher Spotlight Banner when filtering by a specific publisher */}
+      {!isLoading && selectedPublisher !== 'all' && selectedPublisherStats && (
+        <div
+          data-testid="catalog-publisher-banner"
+          className="relative overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5"
+          style={{
+            borderLeftWidth: '4px',
+            borderLeftColor: matchedPublisherProfile?.accentColor || '#6366F1',
+          }}
+        >
+          {bannerLogoSrc && (
+            <img
+              src={bannerLogoSrc}
+              alt=""
+              aria-hidden="true"
+              onError={(e) => {
+                if (!bannerLogoTriedFallback && localPublisherLogoFallback && bannerLogoSrc !== localPublisherLogoFallback) {
+                  setBannerLogoTriedFallback(true);
+                  setBannerLogoSrc(localPublisherLogoFallback);
+                } else {
+                  e.currentTarget.style.display = 'none';
+                }
+              }}
+              className="pointer-events-none select-none absolute -right-4 top-1/2 -translate-y-1/2 w-56 sm:w-72 max-h-40 object-contain opacity-[0.06] dark:opacity-[0.08]"
+            />
+          )}
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              {bannerLogoSrc ? (
+                <div className="w-24 h-14 sm:w-28 sm:h-16 bg-white/95 rounded-xl p-2 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 flex items-center justify-center shrink-0">
+                  <img
+                    src={bannerLogoSrc}
+                    alt={`${matchedPublisherProfile?.name || selectedPublisher} logo`}
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => {
+                      if (!bannerLogoTriedFallback && localPublisherLogoFallback && bannerLogoSrc !== localPublisherLogoFallback) {
+                        setBannerLogoTriedFallback(true);
+                        setBannerLogoSrc(localPublisherLogoFallback);
+                      } else {
+                        setBannerLogoSrc(null);
+                      }
+                    }}
+                    className="max-w-full max-h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div
+                  className="w-16 h-14 rounded-xl text-white font-black text-lg flex items-center justify-center shrink-0 shadow-sm"
+                  style={{ backgroundColor: matchedPublisherProfile?.accentColor || '#6366F1' }}
+                >
+                  {(selectedPublisher || '?').slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate">
+                    {matchedPublisherProfile?.name || selectedPublisher}
+                  </h3>
+                  {matchedPublisherProfile?.foundedYear && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      Est. {matchedPublisherProfile.foundedYear}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {selectedPublisherStats.owned} Owned • {selectedPublisherStats.readPct}% Read • {selectedPublisherStats.seriesCount} Series
+                  </span>
+                </div>
+                {matchedPublisherProfile?.blurb ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 max-w-3xl">
+                    {matchedPublisherProfile.blurb}
+                  </p>
+                ) : (
+                  <p className="text-xs italic text-slate-400 dark:text-slate-500">
+                    No publisher blurb authored yet. Maintain logos &amp; blurbs in the Admin Portal.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {onViewPublisherShowcase && (
+              <button
+                type="button"
+                data-testid="catalog-publisher-showcase-btn"
+                onClick={() => onViewPublisherShowcase(selectedPublisher)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-all hover:opacity-95 active:scale-95 cursor-pointer shrink-0 self-start sm:self-center"
+                style={{ backgroundColor: matchedPublisherProfile?.accentColor || '#6366F1' }}
+              >
+                <span>Publisher Showcase</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Vault Spotlight Hero Banner (Collapsible, defaults to expanded) */}
-      {!isLoading && !searchQuery.trim() && selectedSeries === 'all' && (
+      {!isLoading && !searchQuery.trim() && selectedSeries === 'all' && selectedPublisher === 'all' && (
         <VaultSpotlightBanner
           comics={comics}
           seriesRunCounts={seriesRunCounts}

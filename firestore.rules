@@ -64,6 +64,21 @@
 // Collection: series_issue_totals
 // Document ID: {seriesKey}
 //
+// Collection: publishers
+// Document ID: {publisherSlug}
+// Fields:
+//   - slug: string (required, 1..128 chars, matches document ID) - Canonical publisher slug
+//   - name: string (required, 1..200 chars) - Canonical publisher display name
+//   - blurb: string (optional, <=10000 chars) - Editorial publisher summary/blurb
+//   - logoUrl: string (optional, <=2048 chars) - Publisher logo URL
+//   - accentColor: string (optional, <=30 chars) - Theme accent color value
+//   - headquarters: string (optional, <=200 chars) - Publisher headquarters location
+//   - websiteUrl: string (optional, <=500 chars) - Official publisher website URL
+//   - aliases: list (optional, <=30 items) - Alternate names/imprints for matching
+//   - foundedYear: number (optional) - Year publisher was founded
+//   - createdAt: string | timestamp (optional) - Creation timestamp
+//   - updatedAt: string | timestamp (optional) - Last updated timestamp
+//
 // Collection: catalog_proposals
 // Document ID: {proposalId}
 // Subcollection: catalog_proposals/{proposalId}/votes/{voterUid}
@@ -172,6 +187,27 @@ service cloud.firestore {
         isValidOptionalString('avatarUrl', 2048);
     }
 
+    function isValidPublisher(data) {
+      return hasRequiredFields(['slug', 'name']) &&
+        validStringLength('slug', 1, 128) &&
+        validStringLength('name', 1, 200) &&
+        isValidOptionalString('blurb', 10000) &&
+        isValidOptionalString('logoUrl', 2048) &&
+        isValidOptionalString('accentColor', 30) &&
+        isValidOptionalString('headquarters', 200) &&
+        isValidOptionalString('websiteUrl', 500) &&
+        (!('aliases' in data) || data.aliases == null ||
+          (data.aliases is list && data.aliases.size() <= 30)) &&
+        (!('foundedYear' in data) || data.foundedYear == null ||
+          data.foundedYear is number) &&
+        (!('createdAt' in data) || data.createdAt == null ||
+          (data.createdAt is string && data.createdAt.size() <= 100) ||
+          data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt == null ||
+          (data.updatedAt is string && data.updatedAt.size() <= 100) ||
+          data.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // 1. Private User Profile & Subcollections (Strict Owner / Admin Access)
     // ===============================================================
@@ -252,6 +288,13 @@ service cloud.firestore {
     match /series_issue_totals/{seriesKey} {
       allow read: if isAuthenticated();
       allow create, update, delete: if isAdmin();
+    }
+
+    match /publishers/{publisherSlug} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidPublisher(request.resource.data) &&
+        request.resource.data.slug == publisherSlug;
+      allow delete: if isAdmin();
     }
 
     // ===============================================================

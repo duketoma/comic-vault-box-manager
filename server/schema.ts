@@ -217,6 +217,23 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_deleted_records_deleted_at 
     ON deleted_records (deleted_at);
+
+  CREATE TABLE IF NOT EXISTS publishers (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    aliases JSONB NOT NULL DEFAULT '[]'::jsonb,
+    logo_url TEXT,
+    accent_color TEXT DEFAULT '#6366F1',
+    blurb TEXT NOT NULL DEFAULT '',
+    founded_year INTEGER,
+    headquarters TEXT,
+    website_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_publishers_name
+    ON publishers (LOWER(name));
 `;
 
 export function sqlStr(val: unknown, fallback = ''): string {

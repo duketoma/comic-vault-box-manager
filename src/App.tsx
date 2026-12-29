@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ComicBook, ReadingStatus, StorageBox, SeriesIssueTotal } from './types';
+import { ComicBook, PublisherProfile, ReadingStatus, StorageBox, SeriesIssueTotal } from './types';
 import { DEFAULT_BOXES, INITIAL_COMICS, isSampleComicId } from './data/initialData';
 import { Navbar } from './components/Navbar';
 import { CollectionCatalog } from './components/CollectionCatalog';
@@ -22,11 +22,13 @@ import {
 import {
   deleteLocalBoxAndEnqueue,
   deleteLocalComicAndEnqueue,
+  loadCachedPublishers,
   loadLocalSnapshot,
   LocalDbSnapshot,
   putLocalBoxesDirect,
   putLocalComicsDirect,
   replaceAllLocalComicsAndEnqueue,
+  saveCachedPublishers,
   saveLocalBoxAndEnqueue,
   saveLocalComicAndEnqueue,
   saveLocalComicsBatchAndEnqueue,
@@ -38,6 +40,7 @@ import { performBidirectionalSync, SyncStatusState } from './services/syncServic
 import {
   deleteBox,
   deleteComic,
+  fetchPublishers,
   loadCollection,
   replaceComics,
   saveBox,
@@ -91,7 +94,11 @@ export default function App() {
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
-  const [statsSubTab, setStatsSubTab] = useState<'events' | 'series' | 'creators' | 'achievements' | 'general'>('events');
+  const [statsSubTab, setStatsSubTab] = useState<'events' | 'series' | 'creators' | 'characters' | 'publishers' | 'achievements' | 'general'>('events');
+  const [publishers, setPublishers] = useState<PublisherProfile[]>([]);
+  const [selectedShowcasePublisher, setSelectedShowcasePublisher] = useState<string | null>(null);
+  const [adminInitialTab, setAdminInitialTab] = useState<'proposals' | 'series_totals' | 'publishers' | 'creators_roles' | 'users' | 'audit' | undefined>(undefined);
+  const [adminInitialPublisherName, setAdminInitialPublisherName] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [challengePrefillEvent, setChallengePrefillEvent] = useState<string | null>(null);
   const [challengePrefillCriterion, setChallengePrefillCriterion] = useState<{
@@ -233,6 +240,28 @@ export default function App() {
     handleSetActiveTab('catalog');
   };
 
+  const handleViewPublisherInShowcase = (publisherName: string) => {
+    setSelectedShowcasePublisher(publisherName);
+    setStatsSubTab('publishers');
+    handleSetActiveTab('stats');
+  };
+
+  const handleViewPublisherInCatalog = (publisherName: string, creatorName?: string) => {
+    setCatalogFilters((prev) => ({
+      ...DEFAULT_CATALOG_FILTERS,
+      viewMode: prev.viewMode,
+      selectedPublisher: publisherName,
+      selectedAuthor: creatorName || 'all',
+    }));
+    handleSetActiveTab('catalog');
+  };
+
+  const handleOpenAdminPublishers = (publisherName?: string) => {
+    setAdminInitialTab('publishers');
+    setAdminInitialPublisherName(publisherName || null);
+    setIsAdminPortalOpen(true);
+  };
+
   // Persist catalog filters whenever they change
   useEffect(() => {
     saveCatalogFilters(catalogFilters);
@@ -351,6 +380,19 @@ export default function App() {
   // 1. Hydrate immediately from IndexedDB/localStorage on startup, then load collection / sync
   useEffect(() => {
     let active = true;
+    loadCachedPublishers()
+      .then((cached) => {
+        if (active && cached.length > 0) setPublishers(cached);
+      })
+      .catch(() => {});
+    fetchPublishers()
+      .then((fresh) => {
+        if (active && fresh.length > 0) {
+          setPublishers(fresh);
+          void saveCachedPublishers(fresh);
+        }
+      })
+      .catch(() => {});
     loadLocalSnapshot()
       .then((localSnapshot) => {
         if (!active) return;
@@ -1047,6 +1089,8 @@ export default function App() {
                 onOpenGenerateWishlist={handleOpenGenerateWishlistModal}
                 isLoading={isLoadingCollection}
                 uiStylePrefs={uiStylePrefs}
+                publisherProfiles={publishers}
+                onViewPublisherShowcase={handleViewPublisherInShowcase}
               />
             )}
 
@@ -1104,6 +1148,11 @@ export default function App() {
                   onStartCreatorChallenge={handleStartCreatorChallenge}
                   onStartCharacterChallenge={handleStartCharacterChallenge}
                   initialSubTab={statsSubTab}
+                  publishers={publishers}
+                  initialSelectedPublisher={selectedShowcasePublisher}
+                  onClearInitialSelectedPublisher={() => setSelectedShowcasePublisher(null)}
+                  onViewPublisherInCatalog={handleViewPublisherInCatalog}
+                  onOpenAdminPublishers={isAdmin ? handleOpenAdminPublishers : undefined}
                 />
               </React.Suspense>
             )}
@@ -1263,11 +1312,22 @@ export default function App() {
         {isAdminPortalOpen && (
           <AdminPortalModal
             isOpen={isAdminPortalOpen}
-            onClose={() => setIsAdminPortalOpen(false)}
+            onClose={() => {
+              setIsAdminPortalOpen(false);
+              setAdminInitialTab(undefined);
+              setAdminInitialPublisherName(null);
+            }}
             onOpenVotingModal={() => setIsVotingModalOpen(true)}
             comics={comics}
             seriesTotals={seriesTotals}
             creatorTypes={creatorTypes}
+            publishers={publishers}
+            initialTab={adminInitialTab}
+            initialPublisherName={adminInitialPublisherName}
+            onPublishersChanged={(next) => {
+              setPublishers(next);
+              void saveCachedPublishers(next);
+            }}
             onSeriesTotalsChanged={(nextTotals) => setSeriesTotals(nextTotals)}
             onCollectionMetadataMutated={() => refreshCollectionData()}
           />

@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import path from 'path';
 import { collectionRouter } from './routes/collection';
 import { challengesRouter } from './routes/challenges';
 import { masterCatalogRouter } from './routes/masterCatalog';
@@ -8,6 +9,7 @@ import { aiAndProxyRouter } from './routes/aiAndProxy';
 import { importsAndExportsRouter } from './routes/importsAndExports';
 import { valuationRouter } from './routes/valuation';
 import { proposalsRouter } from './routes/proposals';
+import { publishersRouter } from './routes/publishers';
 import { FIREBASE_PROJECT_ID } from './firebaseAdmin';
 
 /**
@@ -45,6 +47,8 @@ export function createApp(): express.Express {
     res.json({ ok: true });
   });
 
+  app.use('/publisher-logos', express.static(path.join(process.cwd(), 'public', 'publisher-logos')));
+
   // Mount modular API routers
   app.use(collectionRouter);
   app.use(challengesRouter);
@@ -54,6 +58,7 @@ export function createApp(): express.Express {
   app.use(importsAndExportsRouter);
   app.use(valuationRouter);
   app.use(proposalsRouter);
+  app.use(publishersRouter);
 
   return app;
 }

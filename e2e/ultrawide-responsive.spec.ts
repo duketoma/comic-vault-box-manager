@@ -123,7 +123,7 @@ test.describe('High-Resolution & Ultrawide Responsive Layout', () => {
         { name: /Wishlist Hunter/i },
         { name: /Storage Boxes/i },
         { name: /Reading Challenge/i },
-        { name: /Box Stats/i },
+        { name: /Archive Stats/i },
         { name: /Sheets Importer/i },
         { name: /Schema & Export/i },
       ];

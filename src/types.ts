@@ -355,4 +355,18 @@ export interface BoxCapacityAnalysis {
   isProposedOverCapacity: boolean;
 }
 
+export interface PublisherProfile {
+  slug: string;
+  name: string;
+  aliases?: string[];
+  logoUrl?: string | null;
+  accentColor?: string;
+  blurb?: string;
+  foundedYear?: number | null;
+  headquarters?: string | null;
+  websiteUrl?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export * from './types/readingChallenge.types';
