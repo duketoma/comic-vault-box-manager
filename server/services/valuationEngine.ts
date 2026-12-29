@@ -253,7 +253,7 @@ function toSlug(str: string): string {
 /**
  * Parses a PriceCharting comic product page HTML into a RawMarketQuote with complete grade tiers.
  */
-function parsePriceChartingProductPage(html: string, url: string): RawMarketQuote | null {
+export function parsePriceChartingProductPage(html: string, url: string): RawMarketQuote | null {
   const pageTitleMatch = html.match(/<h1[^>]*id="product_name"[^>]*>([\s\S]*?)<\/h1>/i);
   const matchedTitle = pageTitleMatch
     ? pageTitleMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()

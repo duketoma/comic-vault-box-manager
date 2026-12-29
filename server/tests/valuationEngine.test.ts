@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   normalizeComicSearchParts,
+  parsePriceChartingProductPage,
   parseVolumeNumber,
   selectBestPriceChartingCandidate,
   PriceChartingCandidate,
@@ -250,6 +251,58 @@ runTest('selectBestPriceChartingCandidate rejects facsimile/reprint URLs unless 
     queryWantsVariant: false,
   });
   assert.equal(picked, null);
+});
+
+runTest('parsePriceChartingProductPage parses nested js-price nodes and grade-tier tables', () => {
+  const fixtureHtml = `
+    <html>
+      <body>
+        <h1 id="product_name">X-Men #48 <a href="/console/comic-books-x-men">Comic Books X-Men</a></h1>
+        <table>
+          <tr>
+            <td id="used_price"><span class="price js-price">$8.50</span></td>
+            <td id="complete_price"><span class="price js-price">$11.00</span></td>
+            <td id="new_price"><span class="price js-price">$14.25</span></td>
+            <td id="graded_price"><span class="price js-price">$18.00</span></td>
+            <td id="box_only_price"><span class="price js-price">$24.00</span></td>
+            <td id="manual_only_price"><span class="price js-price">$85.00</span></td>
+          </tr>
+        </table>
+        <table>
+          <tr><td>Ungraded</td><td><span class="js-price">$8.50</span></td></tr>
+          <tr><td>8.0</td><td><span class="js-price">$18.00</span></td></tr>
+          <tr><td>9.2</td><td><span class="js-price">$24.00</span></td></tr>
+          <tr><td>9.4</td><td><span class="js-price">$32.00</span></td></tr>
+          <tr><td>9.8</td><td><span class="js-price">$85.00</span></td></tr>
+        </table>
+        <table>
+          <tr><td>Release Date:</td><td>January 1996</td></tr>
+        </table>
+      </body>
+    </html>
+  `;
+  const url = 'https://www.pricecharting.com/game/comic-books-x-men/x-men-48-1996';
+  const quote = parsePriceChartingProductPage(fixtureHtml, url);
+  assert.ok(quote);
+  assert.equal(quote.source, 'PriceCharting');
+  assert.equal(quote.sourceUrl, url);
+  assert.equal(quote.matchedYear, 1996);
+  assert.equal(quote.baseNearMintValue, 24);
+  assert.equal(quote.ungradedValue, 8.5);
+  assert.equal(quote.graded80Value, 18);
+  assert.equal(quote.graded92Value, 24);
+  assert.equal(quote.graded98Value, 85);
+  assert.equal(quote.gradeTable?.['9.4'], 32);
+  assert.equal(quote.confidence, 'high');
+});
+
+runTest('parsePriceChartingProductPage returns null when no positive prices are present', () => {
+  const emptyHtml = '<html><body><h1 id="product_name">Just a moment...</h1></body></html>';
+  const quote = parsePriceChartingProductPage(
+    emptyHtml,
+    'https://www.pricecharting.com/game/comic-books-x-men/x-men-48-1996'
+  );
+  assert.equal(quote, null);
 });
 
 console.log('All Valuation Engine volume & year matching unit tests passed!');
