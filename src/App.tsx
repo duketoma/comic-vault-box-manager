@@ -377,6 +377,17 @@ export default function App() {
       });
   }, []);
 
+  const refreshPublishers = useCallback(() => {
+    return fetchPublishers()
+      .then((fresh) => {
+        if (fresh.length > 0) {
+          setPublishers(fresh);
+          void saveCachedPublishers(fresh);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // 1. Hydrate immediately from IndexedDB/localStorage on startup, then load collection / sync
   useEffect(() => {
     let active = true;
@@ -385,14 +396,7 @@ export default function App() {
         if (active && cached.length > 0) setPublishers(cached);
       })
       .catch(() => {});
-    fetchPublishers()
-      .then((fresh) => {
-        if (active && fresh.length > 0) {
-          setPublishers(fresh);
-          void saveCachedPublishers(fresh);
-        }
-      })
-      .catch(() => {});
+    void refreshPublishers();
     loadLocalSnapshot()
       .then((localSnapshot) => {
         if (!active) return;
@@ -421,8 +425,9 @@ export default function App() {
   useEffect(() => {
     if (firebaseUser?.uid) {
       void refreshCollectionData();
+      void refreshPublishers();
     }
-  }, [firebaseUser?.uid, refreshCollectionData]);
+  }, [firebaseUser?.uid, refreshCollectionData, refreshPublishers]);
 
   // 2. Auto-sync when returning to Wi-Fi / online or unlocking mobile screen
   useEffect(() => {
