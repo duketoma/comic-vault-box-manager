@@ -111,6 +111,11 @@
    - **Effective Cover Resolution**: Both server (`docToComic`) and client components must resolve effective display covers via `coverImage = coverImageOverride || masterCoverImage` while also exposing `masterCoverImage` and `coverImageOverride` so users can inspect cover provenance and revert to the Master `.webp` cover in one click.
    - **Zero-Read Catalog Snapshot**: Bulk catalog browsing and initial hydration read from `catalog/master_catalog_snapshot.json` in Firebase Cloud Storage and delta-sync via `updatedAt > lastSyncAt` to preserve Firestore daily read quotas.
 
+17. **Cloud Auth Hydration, Firebase Storage Rules & Canonical Asset Invariants**:
+   - **Post-Auth Re-Hydration (`App.tsx`)**: In Cloud Functions (`K_SERVICE` / `FUNCTION_TARGET`), `optionalAuth` returns `401` until a Firebase Auth ID token is attached. Any client-side initial hydration fetch targeting an `optionalAuth`-protected `/api/*` endpoint (e.g., `loadCollection()`, `fetchPublishers()`) MUST be re-triggered in the `firebaseUser?.uid` restoration `useEffect`, not only on initial mount.
+   - **Firebase Storage Rules Parity (`storage.rules`)**: Whenever adding a new Firebase Cloud Storage prefix served directly to browser `<img>` tags via `?alt=media` (e.g., `publishers/logos/{fileName}`), always add the matching `allow read: if true;` and validated `allow write` rule to `storage.rules` and deploy `storage,firestore:rules` alongside the feature.
+   - **Publisher Logo Normalization & Dark-Mode Plaques**: Process uploaded/seeded publisher logos via `server/services/publisherLogoProcessor.ts` (`sharp.trim()` wrapped in try/catch, `fit: 'inside'`, `withoutEnlargement: true`, alpha-preserving `.webp`), render them inside a light neutral plaque (`bg-white/95`) for dark-mode legibility across mixed transparent/opaque sources, and fall back to `/publisher-logos/{slug}.webp` before text initials.
+
 
 
 
