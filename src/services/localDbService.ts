@@ -671,6 +671,24 @@ export async function saveLocalSeriesTotals(
   return getOutboxMutations();
 }
 
+/**
+ * Deletes a single series issue total entry from IndexedDB immediately.
+ */
+export async function deleteLocalSeriesTotal(
+  item: Pick<SeriesIssueTotal, 'seriesName' | 'volume'>
+): Promise<void> {
+  if (!item?.seriesName) return;
+  const db = await openLocalDb();
+  const tx = db.transaction([STORE_SERIES_TOTALS, STORE_OUTBOX], 'readwrite');
+  const syncKey = getSeriesSyncKey(item as SeriesIssueTotal);
+  tx.objectStore(STORE_SERIES_TOTALS).delete(syncKey);
+  tx.objectStore(STORE_OUTBOX).delete(`series_total:${syncKey}`);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function getOutboxMutations(): Promise<SyncMutation[]> {
   try {
     const db = await openLocalDb();

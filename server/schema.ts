@@ -116,6 +116,7 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
   ALTER TABLE comic_books ADD COLUMN IF NOT EXISTS value_updated_at TIMESTAMPTZ;
   ALTER TABLE comic_books ADD COLUMN IF NOT EXISTS value_source TEXT;
   ALTER TABLE comic_books ADD COLUMN IF NOT EXISTS lock_estimated_value BOOLEAN NOT NULL DEFAULT FALSE;
+  ALTER TABLE comic_books ADD COLUMN IF NOT EXISTS last_read_date TEXT;
 
   UPDATE comic_books
   SET read_count = 1
@@ -137,10 +138,13 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
     series_name TEXT NOT NULL,
     volume TEXT NOT NULL DEFAULT '',
     issue_count INTEGER NOT NULL DEFAULT 0 CHECK (issue_count >= 0),
+    status TEXT NOT NULL DEFAULT 'Completed',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_series_issue_totals UNIQUE (series_name, volume)
   );
+
+  ALTER TABLE series_issue_totals ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'Completed';
 
   CREATE INDEX IF NOT EXISTS idx_series_issue_totals_series_name ON series_issue_totals (series_name);
   CREATE INDEX IF NOT EXISTS idx_series_issue_totals_publisher ON series_issue_totals (publisher);
@@ -266,6 +270,7 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
       `  proposed_box_id INTEGER REFERENCES storage_boxes(id),`,
       `  reading_status TEXT NOT NULL DEFAULT 'Unread',`,
       `  read_count INTEGER DEFAULT 0,`,
+      `  last_read_date TEXT,`,
       `  user_rating INTEGER,`,
       `  condition TEXT,`,
       `  purchase_price REAL,`,
@@ -302,6 +307,7 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
       `  series_name TEXT NOT NULL,`,
       `  volume TEXT NOT NULL DEFAULT '',`,
       `  issue_count INTEGER NOT NULL DEFAULT 0,`,
+      `  status TEXT NOT NULL DEFAULT 'Completed',`,
       `  created_at TEXT DEFAULT CURRENT_TIMESTAMP,`,
       `  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,`,
       `  UNIQUE(series_name, volume)`,
@@ -342,6 +348,7 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
     `  proposed_box_id INT REFERENCES storage_boxes(id),`,
     `  reading_status VARCHAR(50) NOT NULL DEFAULT 'Unread',`,
     `  read_count INT DEFAULT 0,`,
+    `  last_read_date TEXT,`,
     `  user_rating INT,`,
     `  condition VARCHAR(50),`,
     `  purchase_price NUMERIC(10,2),`,
@@ -378,6 +385,7 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
     `  series_name VARCHAR(500) NOT NULL,`,
     `  volume VARCHAR(100) NOT NULL DEFAULT '',`,
     `  issue_count INT NOT NULL DEFAULT 0,`,
+    `  status VARCHAR(20) NOT NULL DEFAULT 'Completed',`,
     `  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,`,
     `  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,`,
     `  CONSTRAINT uq_series_issue_totals UNIQUE (series_name, volume)`,

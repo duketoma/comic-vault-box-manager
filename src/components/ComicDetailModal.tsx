@@ -124,7 +124,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   const [cropperTargetField, setCropperTargetField] = useState<'front' | 'full' | null>(null);
   const [title, setTitle] = useState(comic?.title || '');
   const [issueNumber, setIssueNumber] = useState(comic?.issueNumber || '1');
+  const [publisher, setPublisher] = useState(comic?.publisher || '');
+  const [genre, setGenre] = useState(comic?.genre || '');
   const [readingStatus, setReadingStatus] = useState(comic?.readingStatus || 'Unread');
+  const [readCount, setReadCount] = useState<number>(comic?.readCount ?? 0);
+  const [lastReadDate, setLastReadDate] = useState<string>(comic?.lastReadDate || '');
   const [userRating, setUserRating] = useState(comic?.userRating || 0);
   const [boxId, setBoxId] = useState(
     comic?.readingStatus === 'Wishlist'
@@ -188,7 +192,11 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     setActiveDossierTab('overview');
     setTitle(comic.title || '');
     setIssueNumber(comic.issueNumber || '1');
+    setPublisher(comic.publisher || '');
+    setGenre(comic.genre || '');
     setReadingStatus(comic.readingStatus || 'Unread');
+    setReadCount(comic.readCount ?? 0);
+    setLastReadDate(comic.lastReadDate || '');
     setUserRating(comic.userRating || 0);
     setBoxId(
       comic.readingStatus === 'Wishlist'
@@ -380,6 +388,31 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     }
     return Array.from(sSet).sort((a, b) => a.localeCompare(b));
   }, [seriesTotals, allComics]);
+
+  const availablePublishers = useMemo(() => {
+    const pSet = new Set<string>();
+    if (seriesTotals && Array.isArray(seriesTotals)) {
+      seriesTotals.forEach((st) => {
+        if (st.publisher && st.publisher.trim()) pSet.add(st.publisher.trim());
+      });
+    }
+    if (allComics && Array.isArray(allComics)) {
+      allComics.forEach((c) => {
+        if (c.publisher && c.publisher.trim()) pSet.add(c.publisher.trim());
+      });
+    }
+    return Array.from(pSet).sort((a, b) => a.localeCompare(b));
+  }, [seriesTotals, allComics]);
+
+  const availableGenres = useMemo(() => {
+    const gSet = new Set<string>();
+    if (allComics && Array.isArray(allComics)) {
+      allComics.forEach((c) => {
+        if (c.genre && c.genre.trim()) gSet.add(c.genre.trim());
+      });
+    }
+    return Array.from(gSet).sort((a, b) => a.localeCompare(b));
+  }, [allComics]);
 
   const allExistingTags = useMemo(() => {
     const tagSet = new Set<string>();
@@ -583,9 +616,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   };
 
   const handleSaveQuickEdits = () => {
-    // Derive primary writer and artist for backwards compatibility
+    // Derive primary writer, artist, and coverArtist for backwards compatibility
     const writerContrib = contributions.find((c) => c.roleName.toLowerCase() === 'writer');
     const artistContrib = contributions.find((c) => ['penciller', 'artist'].includes(c.roleName.toLowerCase()));
+    const coverArtistContrib = contributions.find((c) =>
+      ['cover artist', 'cover penciller', 'variant cover artist'].includes(c.roleName.toLowerCase())
+    );
 
     const cleanTitle = title.trim() || comic.title;
     const cleanIssue = issueNumber.trim() || comic.issueNumber;
@@ -632,7 +668,10 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
       issueNumber: cleanIssue,
       fullTitle: cleanFullTitle,
       seriesName: seriesName.trim() || undefined,
+      publisher: publisher.trim() || comic.publisher,
+      genre: genre.trim(),
       readingStatus,
+      readCount: Math.max(0, Number(readCount) || 0),
       userRating: userRating || undefined,
       currentBoxId: finalBoxId,
       proposedBoxId: finalProposedBoxId,
@@ -654,7 +693,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
           : valueSource,
       lockEstimatedValue,
       tags,
-      notes,
+      notes: notes.trim() || undefined,
       sizeThickness: Number(thickness),
       coverImage: trimmedCover,
       coverImageFull: trimmedFull,
@@ -668,9 +707,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
       copiesOwned: readingStatus === 'Wishlist' ? 0 : Math.max(1, Number(copiesOwned) || 1),
       writer: writerContrib ? writerContrib.creatorName : comic.writer,
       artist: artistContrib ? artistContrib.creatorName : comic.artist,
+      coverArtist: coverArtistContrib ? coverArtistContrib.creatorName : comic.coverArtist,
       creatorContributions: contributions,
       characterAppearances: characters,
-      lastReadDate: readingStatus === 'Read' ? new Date().toISOString().split('T')[0] : comic.lastReadDate,
+      lastReadDate:
+        lastReadDate.trim() ||
+        (readingStatus === 'Read' ? new Date().toISOString().split('T')[0] : comic.lastReadDate),
     });
     setIsEditing(false);
   };
@@ -1227,8 +1269,13 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
             <div className="relative z-10 flex-1 space-y-2.5 text-center sm:text-left min-w-0 w-full">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:pr-8">
                 <span className="px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-slate-800/90 backdrop-blur-xs text-slate-800 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 text-[11px] font-bold shadow-2xs">
-                  {comic.publisher} • {formatPublicationDate(publicationYear, publicationMonth)}
+                  {(isEditing ? publisher : comic.publisher) || 'Unknown Publisher'} • {formatPublicationDate(publicationYear, publicationMonth)}
                 </span>
+                {(isEditing ? genre : comic.genre) && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-sky-100/90 dark:bg-sky-950/70 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800 text-[11px] font-bold shadow-2xs">
+                    {isEditing ? genre : comic.genre}
+                  </span>
+                )}
                 {(isEditing ? event : comic.event) && (
                   <span className="bg-purple-100/90 dark:bg-purple-950/75 text-purple-900 dark:text-purple-200 border border-purple-300 dark:border-purple-700 text-[11px] font-bold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 shadow-2xs">
                     ⚡ Event: {isEditing ? event : comic.event}
@@ -1294,7 +1341,19 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                 >
                   <BookOpen className="w-3.5 h-3.5" />
                   <span>{readingStatus}</span>
+                  {(isEditing ? readCount : (comic.readCount ?? 0)) > 0 && (
+                    <span className="opacity-75 text-[10px] font-semibold">
+                      ({isEditing ? readCount : comic.readCount}×)
+                    </span>
+                  )}
                 </span>
+
+                {(isEditing ? lastReadDate : comic.lastReadDate) && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-slate-800/85 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold shadow-2xs">
+                    <Clock className="w-3 h-3 text-slate-400" />
+                    <span>Read {isEditing ? lastReadDate : comic.lastReadDate}</span>
+                  </span>
+                )}
 
                 {userRating > 0 && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-black shadow-2xs">
@@ -1499,12 +1558,22 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     if (nextStatus === 'Wishlist') {
                       setCopiesOwned(0);
                       setBoxId(-1);
-                    } else if (readingStatus === 'Wishlist' || Number(copiesOwned) <= 0 || boxId < 0) {
-                      if (Number(copiesOwned) <= 0) {
-                        setCopiesOwned(1);
+                    } else {
+                      if (readingStatus === 'Wishlist' || Number(copiesOwned) <= 0 || boxId < 0) {
+                        if (Number(copiesOwned) <= 0) {
+                          setCopiesOwned(1);
+                        }
+                        if (boxId < 0) {
+                          setBoxId(0);
+                        }
                       }
-                      if (boxId < 0) {
-                        setBoxId(0);
+                      if (nextStatus === 'Read') {
+                        if ((Number(readCount) || 0) === 0) {
+                          setReadCount(1);
+                        }
+                        if (!lastReadDate) {
+                          setLastReadDate(new Date().toISOString().split('T')[0]);
+                        }
                       }
                     }
                   }}
@@ -1541,9 +1610,70 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
             </div>
 
             {/* Extended Edit Controls: Title, Issue #, Volume, Event, Year, Month, Copies Owned */}
-            {/* Extended Edit Controls: Series, Title, Issue #, Volume, Event, Year, Month, Copies Owned */}
+            {/* Extended Edit Controls: Series, Title, Issue #, Volume, Event, Publisher, Genre, Year, Month, Reading History */}
             {isEditing && (
               <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Read Count</label>
+                    <input
+                      data-testid="edit-read-count-input"
+                      type="number"
+                      min={0}
+                      value={readCount}
+                      onChange={(e) => setReadCount(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Last Read Date</label>
+                    <input
+                      data-testid="edit-last-read-date-input"
+                      type="date"
+                      value={lastReadDate}
+                      onChange={(e) => setLastReadDate(e.target.value)}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Publisher</label>
+                    <input
+                      data-testid="edit-publisher-input"
+                      type="text"
+                      list="comic-publisher-datalist"
+                      value={publisher}
+                      onChange={(e) => setPublisher(e.target.value)}
+                      placeholder="e.g. Marvel Comics"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                    />
+                    <datalist id="comic-publisher-datalist">
+                      {availablePublishers.map((p) => (
+                        <option key={p} value={p} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Genre</label>
+                    <input
+                      data-testid="edit-genre-input"
+                      type="text"
+                      list="comic-genre-datalist"
+                      value={genre}
+                      onChange={(e) => setGenre(e.target.value)}
+                      placeholder="e.g. Superhero, Sci-Fi, Horror"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+                    />
+                    <datalist id="comic-genre-datalist">
+                      {availableGenres.map((g) => (
+                        <option key={g} value={g} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-indigo-700 dark:text-indigo-400 mb-1">Comic Series</label>
@@ -1966,13 +2096,33 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
           )}
 
           {/* Issue Summary / Notes (Overview tab or Edit Mode) */}
-          {(isEditing || activeDossierTab === 'overview') && comic.notes && (
+          {isEditing ? (
             <div>
-              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Issue Notes & Summary</h4>
-              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
-                {comic.notes}
-              </p>
+              <label
+                htmlFor="comic-detail-notes-textarea"
+                className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-1"
+              >
+                Issue Notes & Summary
+              </label>
+              <textarea
+                id="comic-detail-notes-textarea"
+                data-testid="edit-notes-textarea"
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Add synopsis, key appearance notes, grading remarks, or purchase details..."
+                className="w-full text-xs text-slate-700 dark:text-slate-200 leading-relaxed bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 p-3 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+              />
             </div>
+          ) : (
+            activeDossierTab === 'overview' && comic.notes && (
+              <div>
+                <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 mb-1">Issue Notes & Summary</h4>
+                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 p-3 rounded-xl">
+                  {comic.notes}
+                </p>
+              </div>
+            )
           )}
 
           {/* Dedicated Market & Grading ROI Banner (Market tab in View Mode) */}

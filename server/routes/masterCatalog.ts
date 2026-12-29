@@ -26,7 +26,7 @@ masterCatalogRouter.get('/api/catalog/snapshot', optionalAuth, async (_req, res)
       const [comicsRes, seriesRes] = await Promise.all([
         pool.query(`SELECT ${comicColumns.join(', ')} FROM comic_books ORDER BY created_at DESC, title ASC`),
         pool.query(
-          'SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'
+          'SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'
         ),
       ]);
       const comics = comicsRes.rows.map(rowToComic);

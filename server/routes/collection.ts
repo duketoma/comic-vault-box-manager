@@ -8,7 +8,7 @@ import {
   splitComicIntoMasterAndUserInstance,
   isFirebaseStorageUrl,
 } from '../services/firestoreMigrationTransform';
-import { optionalAuth } from '../middleware/auth.ts';
+import { optionalAuth, requireAdmin } from '../middleware/auth.ts';
 import { quotaMiddleware } from '../middleware/quota.ts';
 import {
   pool,
@@ -62,6 +62,51 @@ function buildAdminMasterComicMergePayload(
     payload.coverImageFull = coverImageFull;
   }
   return payload;
+}
+
+function normalizeSeriesStatus(val: unknown): 'Ongoing' | 'Completed' {
+  return String(val || '').trim().toLowerCase() === 'ongoing' ? 'Ongoing' : 'Completed';
+}
+
+function buildSeriesTotalDocId(seriesName: string, volume: string): string {
+  return `${seriesName}__vol_${volume}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function splitCreatorNameParts(fullName: string): { firstName: string | null; lastName: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    return { firstName: null, lastName: parts[0] || fullName.trim() };
+  }
+  return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] };
+}
+
+function dedupeCreatorContributions(
+  contribs: Array<{ creatorName?: string; roleName?: string; [k: string]: any }>
+): Array<{ creatorName?: string; roleName?: string; [k: string]: any }> {
+  const seen = new Set<string>();
+  const out: Array<{ creatorName?: string; roleName?: string; [k: string]: any }> = [];
+  for (const item of contribs) {
+    const cName = String(item?.creatorName || '').trim();
+    const rName = String(item?.roleName || '').trim();
+    const key = `${cName.toLowerCase()}||${rName.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...item, creatorName: cName, roleName: rName });
+  }
+  return out;
+}
+
+async function loadFirestoreCustomCreatorTypes(db: ReturnType<typeof getFirestoreDb>): Promise<string[]> {
+  try {
+    const snap = await db.collection('app_metadata').doc('creator_types').get();
+    if (!snap.exists) return [];
+    const raw = snap.data()?.types;
+    return Array.isArray(raw)
+      ? raw.map((t) => String(t || '').trim()).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function normalizeServerComicPayload(comic: Record<string, any>): Record<string, any> {
@@ -229,6 +274,7 @@ function docToComic(data: Record<string, any>): ComicBook {
     proposedBoxId: parseOptionalNumber(data.proposedBoxId ?? data.proposed_box_id),
     readingStatus,
     readCount: Math.max(0, parseOptionalNumber(data.readCount ?? data.read_count) || 0),
+    lastReadDate: data.lastReadDate || data.last_read_date || undefined,
     userRating: parseOptionalNumber(data.userRating ?? data.user_rating),
     condition: data.condition || (isWishlist ? 'Near Mint' : 'Good'),
     purchasePrice: parseOptionalNumber(data.purchasePrice ?? data.purchase_price),
@@ -305,7 +351,7 @@ collectionRouter.get('/api/collection', async (req, res) => {
       const [comics, boxes, seriesTotals, creatorTypesResult, timeRes] = await Promise.all([
         pool!.query('SELECT * FROM comic_books ORDER BY created_at DESC, title ASC'),
         pool!.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id'),
-        pool!.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'),
+        pool!.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'),
         pool!.query(PG_CREATOR_TYPES_SQL),
         pool!.query('SELECT NOW() AS server_time'),
       ]);
@@ -359,12 +405,13 @@ collectionRouter.get('/api/collection', async (req, res) => {
         seriesName: data.seriesName || data.series_name,
         volume: data.volume || '',
         issueCount: Number(data.issueCount || data.issue_count || 0),
+        status: normalizeSeriesStatus(data.status),
         updatedAt: data.updatedAt || data.updated_at || serverTimestamp,
       };
     });
 
-    // Derive creator types from creator contributions
-    const typeSet = new Set<string>();
+    // Derive creator types from creator contributions + canonical metadata doc
+    const typeSet = new Set<string>(await loadFirestoreCustomCreatorTypes(db));
     for (const c of comics) {
       if (Array.isArray(c.creatorContributions)) {
         for (const contrib of c.creatorContributions) {
@@ -952,20 +999,23 @@ collectionRouter.post('/api/sync', async (req, res) => {
             }
           }
         } else if (mut.entityType === 'series_total' && mut.operation === 'UPSERT' && mut.payload) {
+          if (req.user?.role !== 'admin') continue;
           const item = mut.payload;
           const publisher = String(item.publisher || 'Unknown Publisher').trim();
           const seriesName = String(item.seriesName || '').trim();
           const volume = String(item.volume ?? '').trim();
           const issueCount = Math.max(0, parseInt(String(item.issueCount), 10) || 0);
+          const status = normalizeSeriesStatus(item.status);
           if (seriesName) {
             await client.query(
-              `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, updated_at)
-               VALUES ($1, $2, $3, $4, NOW())
+              `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, status, updated_at)
+               VALUES ($1, $2, $3, $4, $5, NOW())
                ON CONFLICT (series_name, volume) DO UPDATE SET
                  publisher = EXCLUDED.publisher,
                  issue_count = EXCLUDED.issue_count,
+                 status = EXCLUDED.status,
                  updated_at = NOW()`,
-              [publisher, seriesName, volume, issueCount]
+              [publisher, seriesName, volume, issueCount, status]
             );
             pushedCount++;
           }
@@ -1089,7 +1139,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
       if (!lastSyncDate) {
         const comicsRes = await client.query('SELECT * FROM comic_books ORDER BY created_at DESC, title ASC');
         const boxesRes = await client.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id');
-        const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC');
+        const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC');
 
         await client.query('COMMIT');
 
@@ -1108,7 +1158,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
         const lastSyncIso = lastSyncDate.toISOString();
         const comicsRes = await client.query('SELECT * FROM comic_books WHERE updated_at >= $1 ORDER BY created_at DESC, title ASC', [lastSyncIso]);
         const boxesRes = await client.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 AND updated_at >= $1 ORDER BY id', [lastSyncIso]);
-        const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals WHERE updated_at >= $1 ORDER BY series_name ASC', [lastSyncIso]);
+        const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals WHERE updated_at >= $1 ORDER BY series_name ASC', [lastSyncIso]);
         const deletedRes = await client.query('SELECT entity_type, entity_id FROM deleted_records WHERE deleted_at >= $1', [lastSyncIso]);
 
         await client.query('COMMIT');
@@ -1202,11 +1252,12 @@ collectionRouter.post('/api/sync', async (req, res) => {
           pushedCount++;
         }
       } else if (mut.entityType === 'series_total' && mut.operation === 'UPSERT' && mut.payload) {
+        if (req.user?.role !== 'admin') continue;
         const item = mut.payload;
         const seriesName = String(item.seriesName || '').trim();
         const volume = String(item.volume ?? '').trim();
         if (seriesName) {
-          const key = mut.entityId || `${seriesName}__vol_${volume}`;
+          const key = mut.entityId || buildSeriesTotalDocId(seriesName, volume);
           const seriesRef = db.collection('series_issue_totals').doc(key);
           await seriesRef.set(
             {
@@ -1214,6 +1265,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
               seriesName,
               volume,
               issueCount: Math.max(0, parseInt(String(item.issueCount), 10) || 0),
+              status: normalizeSeriesStatus(item.status),
               updatedAt: nowIso,
             },
             { merge: true }
@@ -1350,6 +1402,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
         seriesName: data.seriesName || data.series_name,
         volume: data.volume || '',
         issueCount: Number(data.issueCount || data.issue_count || 0),
+        status: normalizeSeriesStatus(data.status),
         updatedAt: data.updatedAt || data.updated_at || serverTimestamp,
       };
     });
@@ -1484,7 +1537,7 @@ collectionRouter.get('/api/series-totals', async (_req, res) => {
     if (!ensurePostgresPool(res)) return;
     try {
       const result = await pool!.query(
-        'SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'
+        'SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'
       );
       return res.json(result.rows);
     } catch (error) {
@@ -1505,6 +1558,7 @@ collectionRouter.get('/api/series-totals', async (_req, res) => {
         seriesName: data.seriesName || data.series_name,
         volume: data.volume || '',
         issueCount: Number(data.issueCount || data.issue_count || 0),
+        status: normalizeSeriesStatus(data.status),
         updatedAt: data.updatedAt || data.updated_at || new Date().toISOString(),
       };
     });
@@ -1515,9 +1569,9 @@ collectionRouter.get('/api/series-totals', async (_req, res) => {
 });
 
 /**
- * POST /api/series-totals
+ * POST /api/series-totals (Admin only)
  */
-collectionRouter.post('/api/series-totals', async (req, res) => {
+collectionRouter.post('/api/series-totals', requireAdmin, async (req, res) => {
   if (!isFirestoreConfigured()) {
     if (!ensurePostgresPool(res)) return;
     const client = await pool!.connect();
@@ -1528,25 +1582,30 @@ collectionRouter.post('/api/series-totals', async (req, res) => {
       }
       await client.query('BEGIN');
       let upserted = 0;
+      const saved: Array<Record<string, any>> = [];
       for (const item of seriesTotals) {
         const publisher = String(item.publisher || 'Unknown Publisher').trim();
         const seriesName = String(item.seriesName || '').trim();
         const volume = String(item.volume ?? '').trim();
-        const issueCount = Math.max(0, parseInt(item.issueCount, 10) || 0);
+        const issueCount = Math.max(0, parseInt(String(item.issueCount), 10) || 0);
+        const status = normalizeSeriesStatus(item.status);
         if (!seriesName) continue;
-        await client.query(
-          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, updated_at)
-           VALUES ($1, $2, $3, $4, NOW())
+        const upsertRes = await client.query(
+          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, status, updated_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())
            ON CONFLICT (series_name, volume) DO UPDATE SET
              publisher = EXCLUDED.publisher,
              issue_count = EXCLUDED.issue_count,
-             updated_at = NOW()`,
-          [publisher, seriesName, volume, issueCount]
+             status = EXCLUDED.status,
+             updated_at = NOW()
+           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
+          [publisher, seriesName, volume, issueCount, status]
         );
+        if (upsertRes.rows[0]) saved.push(upsertRes.rows[0]);
         upserted++;
       }
       await client.query('COMMIT');
-      return res.json({ success: true, count: upserted });
+      return res.json({ success: true, count: upserted, seriesTotals: saved });
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       const detail = databaseErrorMessage(error);
@@ -1567,31 +1626,292 @@ collectionRouter.post('/api/series-totals', async (req, res) => {
     const nowIso = new Date().toISOString();
     const batch = db.batch();
     let upserted = 0;
+    const saved: Array<Record<string, any>> = [];
 
     for (const item of seriesTotals) {
       const seriesName = String(item.seriesName || '').trim();
       const volume = String(item.volume ?? '').trim();
       if (!seriesName) continue;
-      const key = `${seriesName}__vol_${volume}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const publisher = String(item.publisher || 'Unknown Publisher').trim();
+      const issueCount = Math.max(0, parseInt(String(item.issueCount), 10) || 0);
+      const status = normalizeSeriesStatus(item.status);
+      const key =
+        item.id && typeof item.id === 'string' && !item.id.includes('/')
+          ? item.id
+          : buildSeriesTotalDocId(seriesName, volume);
       const docRef = db.collection('series_issue_totals').doc(key);
-      batch.set(
-        docRef,
-        {
-          publisher: item.publisher || 'Unknown Publisher',
-          seriesName,
-          volume,
-          issueCount: Math.max(0, parseInt(item.issueCount, 10) || 0),
-          updatedAt: nowIso,
-        },
-        { merge: true }
-      );
+      const docPayload = {
+        publisher,
+        seriesName,
+        volume,
+        issueCount,
+        status,
+        updatedAt: nowIso,
+      };
+      batch.set(docRef, docPayload, { merge: true });
+      saved.push({ id: key, ...docPayload });
       upserted++;
     }
 
     await batch.commit();
-    res.json({ success: true, count: upserted });
+    res.json({ success: true, count: upserted, seriesTotals: saved });
   } catch (error: any) {
     res.status(500).json({ error: `Unable to save series totals: ${error.message}` });
+  }
+});
+
+/**
+ * PUT /api/series-totals/:id (Admin only)
+ * Updates an existing series issue total record in place (including renaming seriesName or volume)
+ * without leaving duplicate rows behind, and optionally propagates the rename to matching comics.
+ */
+collectionRouter.put('/api/series-totals/:id', requireAdmin, async (req, res) => {
+  const rawId = String(req.params.id || '').trim();
+  const publisher = String(req.body?.publisher || 'Unknown Publisher').trim();
+  const seriesName = String(req.body?.seriesName || '').trim();
+  const volume = String(req.body?.volume ?? '').trim();
+  const issueCount = Math.max(0, parseInt(String(req.body?.issueCount), 10) || 0);
+  const status = normalizeSeriesStatus(req.body?.status);
+  const originalSeriesName = String(req.body?.originalSeriesName || '').trim();
+  const originalVolume = String(req.body?.originalVolume ?? '').trim();
+  const updateMatchingComics = Boolean(req.body?.updateMatchingComics);
+
+  if (!seriesName) {
+    return res.status(400).json({ error: 'seriesName is required.' });
+  }
+
+  if (!isFirestoreConfigured()) {
+    if (!ensurePostgresPool(res)) return;
+    const client = await pool!.connect();
+    try {
+      await client.query('BEGIN');
+
+      const numericId = Number(rawId);
+      let existingRow: { id: number } | null = null;
+      if (Number.isInteger(numericId) && numericId > 0) {
+        const byIdRes = await client.query(
+          'SELECT id FROM series_issue_totals WHERE id = $1 LIMIT 1',
+          [numericId]
+        );
+        if (byIdRes.rows[0]) existingRow = byIdRes.rows[0];
+      }
+      if (!existingRow && originalSeriesName) {
+        const byOrigRes = await client.query(
+          `SELECT id FROM series_issue_totals
+           WHERE LOWER(TRIM(series_name)) = LOWER(TRIM($1))
+             AND LOWER(TRIM(COALESCE(volume, ''))) = LOWER(TRIM($2))
+           LIMIT 1`,
+          [originalSeriesName, originalVolume]
+        );
+        if (byOrigRes.rows[0]) existingRow = byOrigRes.rows[0];
+      }
+
+      const conflictRes = await client.query(
+        `SELECT id FROM series_issue_totals
+         WHERE LOWER(TRIM(series_name)) = LOWER(TRIM($1))
+           AND LOWER(TRIM(COALESCE(volume, ''))) = LOWER(TRIM($2))
+         LIMIT 1`,
+        [seriesName, volume]
+      );
+      const conflictRow: { id: number } | null = conflictRes.rows[0] || null;
+
+      let savedRow: Record<string, any>;
+      if (existingRow && conflictRow && conflictRow.id !== existingRow.id) {
+        await client.query('DELETE FROM series_issue_totals WHERE id = $1', [existingRow.id]);
+        const mergeRes = await client.query(
+          `UPDATE series_issue_totals
+           SET publisher = $1, series_name = $2, volume = $3, issue_count = $4, status = $5, updated_at = NOW()
+           WHERE id = $6
+           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
+          [publisher, seriesName, volume, issueCount, status, conflictRow.id]
+        );
+        savedRow = mergeRes.rows[0];
+      } else if (existingRow) {
+        const updateRes = await client.query(
+          `UPDATE series_issue_totals
+           SET publisher = $1, series_name = $2, volume = $3, issue_count = $4, status = $5, updated_at = NOW()
+           WHERE id = $6
+           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
+          [publisher, seriesName, volume, issueCount, status, existingRow.id]
+        );
+        savedRow = updateRes.rows[0];
+      } else {
+        const insertRes = await client.query(
+          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, status, updated_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())
+           ON CONFLICT (series_name, volume) DO UPDATE SET
+             publisher = EXCLUDED.publisher,
+             issue_count = EXCLUDED.issue_count,
+             status = EXCLUDED.status,
+             updated_at = NOW()
+           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
+          [publisher, seriesName, volume, issueCount, status]
+        );
+        savedRow = insertRes.rows[0];
+      }
+
+      let comicsUpdated = 0;
+      if (
+        updateMatchingComics &&
+        originalSeriesName &&
+        originalSeriesName.toLowerCase() !== seriesName.toLowerCase()
+      ) {
+        const comicUpdRes = await client.query(
+          `UPDATE comic_books
+           SET series_name = $2, updated_at = NOW()
+           WHERE LOWER(TRIM(COALESCE(series_name, ''))) = LOWER(TRIM($1))
+              OR (COALESCE(series_name, '') = '' AND LOWER(TRIM(title)) = LOWER(TRIM($1)))`,
+          [originalSeriesName, seriesName]
+        );
+        comicsUpdated = comicUpdRes.rowCount || 0;
+      }
+
+      await client.query('COMMIT');
+      return res.json({ success: true, seriesTotal: savedRow, comicsUpdated });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      const detail = databaseErrorMessage(error);
+      console.error('PostgreSQL series total update failed:', detail);
+      return res.status(500).json({ error: `Unable to update series total: ${detail}` });
+    } finally {
+      client.release();
+    }
+  }
+
+  try {
+    const uid = req.user!.uid;
+    const db = getFirestoreDb();
+    const nowIso = new Date().toISOString();
+    const newKey = buildSeriesTotalDocId(seriesName, volume);
+    const docPayload = {
+      publisher,
+      seriesName,
+      volume,
+      issueCount,
+      status,
+      updatedAt: nowIso,
+    };
+
+    const metaBatch = db.batch();
+    metaBatch.set(db.collection('series_issue_totals').doc(newKey), docPayload, { merge: true });
+
+    if (rawId && rawId !== 'by-key' && !rawId.includes('/') && rawId !== newKey) {
+      metaBatch.delete(db.collection('series_issue_totals').doc(rawId));
+    }
+    if (originalSeriesName) {
+      const oldKey = buildSeriesTotalDocId(originalSeriesName, originalVolume);
+      if (oldKey !== newKey && oldKey !== rawId) {
+        metaBatch.delete(db.collection('series_issue_totals').doc(oldKey));
+      }
+    }
+    await metaBatch.commit();
+
+    let comicsUpdated = 0;
+    if (
+      updateMatchingComics &&
+      originalSeriesName &&
+      originalSeriesName.toLowerCase() !== seriesName.toLowerCase()
+    ) {
+      const origLower = originalSeriesName.toLowerCase();
+      const collections = [
+        db.collection('users').doc(uid).collection('comics'),
+        db.collection('master_comics'),
+      ];
+      for (let colIdx = 0; colIdx < collections.length; colIdx++) {
+        const snap = await collections[colIdx].get();
+        const pendingUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, any> }> = [];
+        for (const doc of snap.docs) {
+          const c = doc.data();
+          const candidate = String(c.seriesName || c.title || '').trim().toLowerCase();
+          if (candidate === origLower) {
+            pendingUpdates.push({
+              ref: doc.ref,
+              data: { seriesName, updatedAt: nowIso },
+            });
+            if (colIdx === 0) comicsUpdated++;
+          }
+        }
+        for (let offset = 0; offset < pendingUpdates.length; offset += 200) {
+          const batch = db.batch();
+          for (const item of pendingUpdates.slice(offset, offset + 200)) {
+            batch.set(item.ref, item.data, { merge: true });
+          }
+          await batch.commit();
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      seriesTotal: { id: newKey, ...docPayload },
+      comicsUpdated,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: `Unable to update series total: ${error.message}` });
+  }
+});
+
+/**
+ * DELETE /api/series-totals/:id (Admin only)
+ */
+collectionRouter.delete('/api/series-totals/:id', requireAdmin, async (req, res) => {
+  const rawId = String(req.params.id || '').trim();
+  const seriesName = String(req.query.seriesName ?? req.body?.seriesName ?? '').trim();
+  const volume = String(req.query.volume ?? req.body?.volume ?? '').trim();
+
+  if (!isFirestoreConfigured()) {
+    if (!ensurePostgresPool(res)) return;
+    try {
+      const numericId = Number(rawId);
+      let deletedCount = 0;
+      if (Number.isInteger(numericId) && numericId > 0) {
+        const delRes = await pool!.query(
+          'DELETE FROM series_issue_totals WHERE id = $1 RETURNING id',
+          [numericId]
+        );
+        deletedCount = delRes.rowCount || 0;
+      }
+      if (deletedCount === 0 && seriesName) {
+        const delByKey = await pool!.query(
+          `DELETE FROM series_issue_totals
+           WHERE LOWER(TRIM(series_name)) = LOWER(TRIM($1))
+             AND LOWER(TRIM(COALESCE(volume, ''))) = LOWER(TRIM($2))
+           RETURNING id`,
+          [seriesName, volume]
+        );
+        deletedCount = delByKey.rowCount || 0;
+      }
+      return res.json({ success: true, deleted: deletedCount });
+    } catch (error) {
+      const detail = databaseErrorMessage(error);
+      console.error('PostgreSQL series total delete failed:', detail);
+      return res.status(500).json({ error: `Unable to delete series total: ${detail}` });
+    }
+  }
+
+  try {
+    const db = getFirestoreDb();
+    let deleted = 0;
+    if (rawId && !rawId.includes('/')) {
+      const docRef = db.collection('series_issue_totals').doc(rawId);
+      const snap = await docRef.get();
+      if (snap.exists) {
+        await docRef.delete();
+        deleted++;
+      }
+    }
+    if (deleted === 0 && seriesName) {
+      const fallbackKey = buildSeriesTotalDocId(seriesName, volume);
+      const fallbackRef = db.collection('series_issue_totals').doc(fallbackKey);
+      const snap = await fallbackRef.get();
+      if (snap.exists) {
+        await fallbackRef.delete();
+        deleted++;
+      }
+    }
+    return res.json({ success: true, deleted });
+  } catch (error: any) {
+    return res.status(500).json({ error: `Unable to delete series total: ${error.message}` });
   }
 });
 
@@ -1615,7 +1935,7 @@ collectionRouter.get('/api/creator-types', async (req, res) => {
     const uid = req.user!.uid;
     const db = getFirestoreDb();
     const snap = await db.collection('users').doc(uid).collection('comics').get();
-    const typeSet = new Set<string>();
+    const typeSet = new Set<string>(await loadFirestoreCustomCreatorTypes(db));
 
     for (const d of snap.docs) {
       const data = d.data();
@@ -1828,5 +2148,435 @@ collectionRouter.get('/api/reports/creators', async (req, res) => {
     });
   } catch (error: any) {
     res.status(500).json({ error: `Failed to load creator reports: ${error.message}` });
+  }
+});
+
+/**
+ * POST /api/admin/creators/rename (Admin only)
+ * Renames or merges a creator across relational tables & comic records.
+ */
+collectionRouter.post('/api/admin/creators/rename', requireAdmin, async (req, res) => {
+  const fromName = String(req.body?.fromName || '').trim();
+  const toName = String(req.body?.toName || '').trim();
+
+  if (!fromName || !toName) {
+    return res.status(400).json({ error: 'Both fromName and toName are required.' });
+  }
+  if (fromName === toName) {
+    return res.json({ success: true, comicsUpdated: 0 });
+  }
+
+  const fromLower = fromName.toLowerCase();
+
+  if (!isFirestoreConfigured()) {
+    if (!ensurePostgresPool(res)) return;
+    const client = await pool!.connect();
+    try {
+      await client.query('BEGIN');
+
+      // 1. Update relational title_contributors
+      await client.query(
+        `UPDATE title_contributors
+         SET creator_full_name = $2, updated_at = NOW()
+         WHERE LOWER(TRIM(creator_full_name)) = LOWER(TRIM($1))`,
+        [fromName, toName]
+      );
+
+      // 2. Rename or merge row in creators
+      const { firstName, lastName } = splitCreatorNameParts(toName);
+      const targetRowRes = await client.query(
+        'SELECT id FROM creators WHERE LOWER(TRIM(full_name)) = LOWER(TRIM($1)) LIMIT 1',
+        [toName]
+      );
+      const sourceRowRes = await client.query(
+        'SELECT id FROM creators WHERE LOWER(TRIM(full_name)) = LOWER(TRIM($1)) LIMIT 1',
+        [fromName]
+      );
+
+      if (sourceRowRes.rows.length > 0 && targetRowRes.rows.length > 0 && sourceRowRes.rows[0].id !== targetRowRes.rows[0].id) {
+        await client.query('DELETE FROM creators WHERE id = $1', [sourceRowRes.rows[0].id]);
+        await client.query(
+          'UPDATE creators SET full_name = $1, first_name = $2, last_name = $3, updated_at = NOW() WHERE id = $4',
+          [toName, firstName, lastName, targetRowRes.rows[0].id]
+        );
+      } else if (sourceRowRes.rows.length > 0) {
+        await client.query(
+          'UPDATE creators SET full_name = $1, first_name = $2, last_name = $3, updated_at = NOW() WHERE id = $4',
+          [toName, firstName, lastName, sourceRowRes.rows[0].id]
+        );
+      } else if (targetRowRes.rows.length === 0) {
+        await client.query(
+          `INSERT INTO creators (first_name, last_name, full_name, updated_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (full_name) DO NOTHING`,
+          [firstName, lastName, toName]
+        );
+      }
+
+      // 3. Update comic_books JSONB & top-level creator columns
+      const pattern = `%${fromName.replace(/[%_\\]/g, '\\$&')}%`;
+      const comicsRes = await client.query(
+        `SELECT id, writer, artist, cover_artist, creator_contributions
+         FROM comic_books
+         WHERE LOWER(TRIM(COALESCE(writer, ''))) = LOWER(TRIM($1))
+            OR LOWER(TRIM(COALESCE(artist, ''))) = LOWER(TRIM($1))
+            OR LOWER(TRIM(COALESCE(cover_artist, ''))) = LOWER(TRIM($1))
+            OR creator_contributions::text ILIKE $2`,
+        [fromName, pattern]
+      );
+
+      let comicsUpdated = 0;
+      for (const row of comicsRes.rows) {
+        let changed = false;
+        let writer = row.writer;
+        let artist = row.artist;
+        let coverArtist = row.cover_artist;
+
+        if (writer && String(writer).trim().toLowerCase() === fromLower && writer !== toName) {
+          writer = toName;
+          changed = true;
+        }
+        if (artist && String(artist).trim().toLowerCase() === fromLower && artist !== toName) {
+          artist = toName;
+          changed = true;
+        }
+        if (coverArtist && String(coverArtist).trim().toLowerCase() === fromLower && coverArtist !== toName) {
+          coverArtist = toName;
+          changed = true;
+        }
+
+        const rawContribs = Array.isArray(row.creator_contributions)
+          ? row.creator_contributions
+          : typeof row.creator_contributions === 'string'
+            ? JSON.parse(row.creator_contributions)
+            : [];
+        let contribsChanged = false;
+        const mappedContribs = rawContribs.map((cc: any) => {
+          const name = String(cc?.creatorName || '').trim();
+          if (name.toLowerCase() === fromLower && name !== toName) {
+            contribsChanged = true;
+            return { ...cc, creatorName: toName };
+          }
+          return cc;
+        });
+        const nextContribs = contribsChanged ? dedupeCreatorContributions(mappedContribs) : rawContribs;
+        if (contribsChanged) changed = true;
+
+        if (changed) {
+          await client.query(
+            `UPDATE comic_books
+             SET writer = $1, artist = $2, cover_artist = $3, creator_contributions = $4::jsonb, updated_at = NOW()
+             WHERE id = $5`,
+            [writer ?? null, artist ?? null, coverArtist ?? null, JSON.stringify(nextContribs), row.id]
+          );
+          comicsUpdated++;
+        }
+      }
+
+      await client.query('COMMIT');
+      return res.json({ success: true, comicsUpdated });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      const detail = databaseErrorMessage(error);
+      console.error('PostgreSQL creator rename failed:', detail);
+      return res.status(500).json({ error: `Unable to rename creator: ${detail}` });
+    } finally {
+      client.release();
+    }
+  }
+
+  try {
+    const uid = req.user!.uid;
+    const db = getFirestoreDb();
+    const nowIso = new Date().toISOString();
+    const collections = [
+      db.collection('users').doc(uid).collection('comics'),
+      db.collection('master_comics'),
+    ];
+    let comicsUpdated = 0;
+
+    for (let colIdx = 0; colIdx < collections.length; colIdx++) {
+      const colRef = collections[colIdx];
+      const snap = await colRef.get();
+      const pendingUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, any> }> = [];
+
+      for (const doc of snap.docs) {
+        const c = doc.data();
+        const updates: Record<string, any> = {};
+        let changed = false;
+
+        for (const field of ['writer', 'artist', 'coverArtist'] as const) {
+          if (c[field] && String(c[field]).trim().toLowerCase() === fromLower && c[field] !== toName) {
+            updates[field] = toName;
+            changed = true;
+          }
+        }
+
+        if (Array.isArray(c.creatorContributions)) {
+          let contribsChanged = false;
+          const mapped = c.creatorContributions.map((cc: any) => {
+            const name = String(cc?.creatorName || '').trim();
+            if (name.toLowerCase() === fromLower && name !== toName) {
+              contribsChanged = true;
+              return { ...cc, creatorName: toName };
+            }
+            return cc;
+          });
+          if (contribsChanged) {
+            updates.creatorContributions = dedupeCreatorContributions(mapped);
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          updates.updatedAt = nowIso;
+          pendingUpdates.push({ ref: doc.ref, data: updates });
+          if (colIdx === 0) comicsUpdated++;
+        }
+      }
+
+      for (let offset = 0; offset < pendingUpdates.length; offset += 200) {
+        const batch = db.batch();
+        for (const item of pendingUpdates.slice(offset, offset + 200)) {
+          batch.set(item.ref, item.data, { merge: true });
+        }
+        await batch.commit();
+      }
+    }
+
+    return res.json({ success: true, comicsUpdated });
+  } catch (error: any) {
+    return res.status(500).json({ error: `Unable to rename creator: ${error.message}` });
+  }
+});
+
+/**
+ * POST /api/admin/creator-types (Admin only)
+ */
+collectionRouter.post('/api/admin/creator-types', requireAdmin, async (req, res) => {
+  const typeName = String(req.body?.typeName || '').trim();
+  if (!typeName) {
+    return res.status(400).json({ error: 'typeName is required.' });
+  }
+
+  if (!isFirestoreConfigured()) {
+    if (!ensurePostgresPool(res)) return;
+    try {
+      await pool!.query(
+        `INSERT INTO creator_types (type_name, updated_at)
+         VALUES ($1, NOW())
+         ON CONFLICT (type_name) DO NOTHING`,
+        [typeName]
+      );
+      return res.json({ success: true, typeName });
+    } catch (error) {
+      const detail = databaseErrorMessage(error);
+      return res.status(500).json({ error: `Unable to add creator role type: ${detail}` });
+    }
+  }
+
+  try {
+    const db = getFirestoreDb();
+    const existing = await loadFirestoreCustomCreatorTypes(db);
+    if (!existing.some((t) => t.toLowerCase() === typeName.toLowerCase())) {
+      const next = [...existing, typeName].sort((a, b) => a.localeCompare(b));
+      await db.collection('app_metadata').doc('creator_types').set(
+        { types: next, updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
+    }
+    return res.json({ success: true, typeName });
+  } catch (error: any) {
+    return res.status(500).json({ error: `Unable to add creator role type: ${error.message}` });
+  }
+});
+
+/**
+ * POST /api/admin/creator-types/rename (Admin only)
+ */
+collectionRouter.post('/api/admin/creator-types/rename', requireAdmin, async (req, res) => {
+  const fromType = String(req.body?.fromType || '').trim();
+  const toType = String(req.body?.toType || '').trim();
+
+  if (!fromType || !toType) {
+    return res.status(400).json({ error: 'Both fromType and toType are required.' });
+  }
+  if (fromType === toType) {
+    return res.json({ success: true, comicsUpdated: 0 });
+  }
+
+  const fromLower = fromType.toLowerCase();
+
+  if (!isFirestoreConfigured()) {
+    if (!ensurePostgresPool(res)) return;
+    const client = await pool!.connect();
+    try {
+      await client.query('BEGIN');
+
+      await client.query(
+        `UPDATE title_contributors
+         SET creator_type = $2, updated_at = NOW()
+         WHERE LOWER(TRIM(creator_type)) = LOWER(TRIM($1))`,
+        [fromType, toType]
+      );
+
+      await client.query(
+        `INSERT INTO creator_types (type_name, updated_at)
+         VALUES ($1, NOW())
+         ON CONFLICT (type_name) DO NOTHING`,
+        [toType]
+      );
+      if (fromLower !== toType.toLowerCase()) {
+        await client.query(
+          'DELETE FROM creator_types WHERE LOWER(TRIM(type_name)) = LOWER(TRIM($1))',
+          [fromType]
+        );
+      } else {
+        await client.query(
+          'UPDATE creator_types SET type_name = $2, updated_at = NOW() WHERE LOWER(TRIM(type_name)) = LOWER(TRIM($1))',
+          [fromType, toType]
+        );
+      }
+
+      const pattern = `%${fromType.replace(/[%_\\]/g, '\\$&')}%`;
+      const comicsRes = await client.query(
+        `SELECT id, creator_contributions
+         FROM comic_books
+         WHERE creator_contributions::text ILIKE $1`,
+        [pattern]
+      );
+
+      let comicsUpdated = 0;
+      for (const row of comicsRes.rows) {
+        const rawContribs = Array.isArray(row.creator_contributions)
+          ? row.creator_contributions
+          : typeof row.creator_contributions === 'string'
+            ? JSON.parse(row.creator_contributions)
+            : [];
+        let changed = false;
+        const mapped = rawContribs.map((cc: any) => {
+          const role = String(cc?.roleName || '').trim();
+          if (role.toLowerCase() === fromLower && role !== toType) {
+            changed = true;
+            return { ...cc, roleName: toType };
+          }
+          return cc;
+        });
+        if (changed) {
+          const nextContribs = dedupeCreatorContributions(mapped);
+          await client.query(
+            'UPDATE comic_books SET creator_contributions = $1::jsonb, updated_at = NOW() WHERE id = $2',
+            [JSON.stringify(nextContribs), row.id]
+          );
+          comicsUpdated++;
+        }
+      }
+
+      await client.query('COMMIT');
+      return res.json({ success: true, comicsUpdated });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      const detail = databaseErrorMessage(error);
+      return res.status(500).json({ error: `Unable to rename creator role type: ${detail}` });
+    } finally {
+      client.release();
+    }
+  }
+
+  try {
+    const uid = req.user!.uid;
+    const db = getFirestoreDb();
+    const nowIso = new Date().toISOString();
+
+    const existingTypes = await loadFirestoreCustomCreatorTypes(db);
+    const nextTypesSet = new Set(
+      existingTypes.filter((t) => t.toLowerCase() !== fromLower)
+    );
+    nextTypesSet.add(toType);
+    await db.collection('app_metadata').doc('creator_types').set(
+      { types: Array.from(nextTypesSet).sort((a, b) => a.localeCompare(b)), updatedAt: nowIso },
+      { merge: true }
+    );
+
+    const collections = [
+      db.collection('users').doc(uid).collection('comics'),
+      db.collection('master_comics'),
+    ];
+    let comicsUpdated = 0;
+
+    for (let colIdx = 0; colIdx < collections.length; colIdx++) {
+      const snap = await collections[colIdx].get();
+      const pendingUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, any> }> = [];
+
+      for (const doc of snap.docs) {
+        const c = doc.data();
+        if (!Array.isArray(c.creatorContributions)) continue;
+        let changed = false;
+        const mapped = c.creatorContributions.map((cc: any) => {
+          const role = String(cc?.roleName || '').trim();
+          if (role.toLowerCase() === fromLower && role !== toType) {
+            changed = true;
+            return { ...cc, roleName: toType };
+          }
+          return cc;
+        });
+        if (changed) {
+          pendingUpdates.push({
+            ref: doc.ref,
+            data: { creatorContributions: dedupeCreatorContributions(mapped), updatedAt: nowIso },
+          });
+          if (colIdx === 0) comicsUpdated++;
+        }
+      }
+
+      for (let offset = 0; offset < pendingUpdates.length; offset += 200) {
+        const batch = db.batch();
+        for (const item of pendingUpdates.slice(offset, offset + 200)) {
+          batch.set(item.ref, item.data, { merge: true });
+        }
+        await batch.commit();
+      }
+    }
+
+    return res.json({ success: true, comicsUpdated });
+  } catch (error: any) {
+    return res.status(500).json({ error: `Unable to rename creator role type: ${error.message}` });
+  }
+});
+
+/**
+ * DELETE /api/admin/creator-types/:typeName (Admin only)
+ */
+collectionRouter.delete('/api/admin/creator-types/:typeName', requireAdmin, async (req, res) => {
+  const typeName = decodeURIComponent(String(req.params.typeName || '')).trim();
+  if (!typeName) {
+    return res.status(400).json({ error: 'typeName is required.' });
+  }
+
+  if (!isFirestoreConfigured()) {
+    if (!ensurePostgresPool(res)) return;
+    try {
+      await pool!.query(
+        'DELETE FROM creator_types WHERE LOWER(TRIM(type_name)) = LOWER(TRIM($1))',
+        [typeName]
+      );
+      return res.json({ success: true });
+    } catch (error) {
+      const detail = databaseErrorMessage(error);
+      return res.status(500).json({ error: `Unable to delete creator role type: ${detail}` });
+    }
+  }
+
+  try {
+    const db = getFirestoreDb();
+    const existing = await loadFirestoreCustomCreatorTypes(db);
+    const next = existing.filter((t) => t.toLowerCase() !== typeName.toLowerCase());
+    await db.collection('app_metadata').doc('creator_types').set(
+      { types: next, updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ error: `Unable to delete creator role type: ${error.message}` });
   }
 });

@@ -1,4 +1,4 @@
-import { ComicBook, SeriesIssueTotal } from '../types';
+import { ComicBook, SeriesIssueTotal, SeriesStatus } from '../types';
 import { isAnnualComic, parseIntegerIssueNumber } from './comicSortUtils';
 
 export interface SeriesCompletionEntry {
@@ -6,6 +6,7 @@ export interface SeriesCompletionEntry {
   seriesName: string;
   publisher: string;
   volume?: string;
+  seriesStatus?: SeriesStatus;
   knownTotalIssues: number;
   totalIssues: number;
   effectiveTotalIssues: number;
@@ -35,11 +36,46 @@ export interface SeriesCompletionEntry {
 export function buildSeriesTotalsMap(seriesTotals: SeriesIssueTotal[] = []): Map<string, SeriesIssueTotal> {
   const map = new Map<string, SeriesIssueTotal>();
   for (const st of seriesTotals) {
-    if (st.seriesName) {
-      map.set(st.seriesName.trim().toLowerCase(), st);
+    const cleanName = st.seriesName?.trim().toLowerCase();
+    if (!cleanName) continue;
+    const cleanVol = String(st.volume ?? '').trim().toLowerCase();
+    if (cleanVol) {
+      map.set(`${cleanName}||${cleanVol}`, st);
+    }
+    if (!map.has(cleanName)) {
+      map.set(cleanName, st);
     }
   }
   return map;
+}
+
+export function lookupSeriesTotal(
+  totalsMap: Map<string, SeriesIssueTotal>,
+  seriesName?: string,
+  volume?: string,
+  title?: string
+): SeriesIssueTotal | undefined {
+  const sName = seriesName?.trim().toLowerCase();
+  const vol = String(volume ?? '').trim().toLowerCase();
+  const t = title?.trim().toLowerCase();
+
+  if (sName && vol) {
+    const exact = totalsMap.get(`${sName}||${vol}`);
+    if (exact) return exact;
+  }
+  if (t && vol) {
+    const exactByTitle = totalsMap.get(`${t}||${vol}`);
+    if (exactByTitle) return exactByTitle;
+  }
+  if (sName) {
+    const bySeries = totalsMap.get(sName);
+    if (bySeries) return bySeries;
+  }
+  if (t) {
+    const byTitle = totalsMap.get(t);
+    if (byTitle) return byTitle;
+  }
+  return undefined;
 }
 
 export function computeSeriesCompletionMap(
@@ -58,10 +94,7 @@ export function computeSeriesCompletionMap(
 
     let entry = map.get(sKey);
     if (!entry) {
-      const totalInfo =
-        (sName ? totalsMap.get(sName.toLowerCase()) : undefined) ||
-        totalsMap.get(t.toLowerCase()) ||
-        totalsMap.get(sKey);
+      const totalInfo = lookupSeriesTotal(totalsMap, sName, c.volume, t);
       const knownTotal = totalInfo?.issueCount || 0;
 
       entry = {
@@ -69,6 +102,7 @@ export function computeSeriesCompletionMap(
         seriesName: displaySeriesName,
         publisher: totalInfo?.publisher || c.publisher || 'Unknown',
         volume: totalInfo?.volume || c.volume,
+        seriesStatus: totalInfo?.status || 'Completed',
         knownTotalIssues: knownTotal,
         totalIssues: knownTotal,
         effectiveTotalIssues: knownTotal,
@@ -204,12 +238,11 @@ export function getComicSeriesInfo(
   const entry = completionMap.get(seriesKey.toLowerCase());
   if (!entry) {
     const totalsMap = buildSeriesTotalsMap(seriesTotals);
-    const match =
-      totalsMap.get(seriesKey.toLowerCase()) ||
-      (comic.title ? totalsMap.get(comic.title.trim().toLowerCase()) : undefined);
+    const match = lookupSeriesTotal(totalsMap, seriesKey, comic.volume, comic.title);
     const totalPublished = match?.issueCount || 0;
     return {
       seriesName: seriesKey,
+      seriesStatus: match?.status,
       totalPublished,
       hasVerifiedTotal: totalPublished > 0,
       ownedInSeries: 0,
@@ -222,6 +255,7 @@ export function getComicSeriesInfo(
 
   return {
     seriesName: seriesKey,
+    seriesStatus: entry.seriesStatus,
     totalPublished: entry.effectiveTotalIssues,
     hasVerifiedTotal: entry.hasKnownTotal,
     ownedInSeries: entry.ownedCount,

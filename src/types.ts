@@ -139,12 +139,15 @@ export interface TitleCharacterAppearanceRecord {
   comicId?: string;
 }
 
+export type SeriesStatus = 'Ongoing' | 'Completed';
+
 export interface SeriesIssueTotal {
-  id?: number;
+  id?: number | string;
   publisher: string;
   seriesName: string;
   volume?: string;
   issueCount: number;
+  status?: SeriesStatus;
   createdAt?: string;
   updatedAt?: string;
 }

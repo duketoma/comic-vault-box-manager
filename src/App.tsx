@@ -1265,6 +1265,11 @@ export default function App() {
             isOpen={isAdminPortalOpen}
             onClose={() => setIsAdminPortalOpen(false)}
             onOpenVotingModal={() => setIsVotingModalOpen(true)}
+            comics={comics}
+            seriesTotals={seriesTotals}
+            creatorTypes={creatorTypes}
+            onSeriesTotalsChanged={(nextTotals) => setSeriesTotals(nextTotals)}
+            onCollectionMetadataMutated={() => refreshCollectionData()}
           />
         )}
       </React.Suspense>

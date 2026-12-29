@@ -224,12 +224,111 @@ export async function fetchSeriesTotals(): Promise<SeriesIssueTotal[]> {
 }
 
 /**
- * Batch saves or updates series issue totals in PostgreSQL.
+ * Batch saves or updates series issue totals in PostgreSQL / Firestore.
  */
-export async function saveSeriesTotals(seriesTotals: SeriesIssueTotal[]): Promise<{ success: boolean; count: number }> {
+export async function saveSeriesTotals(
+  seriesTotals: SeriesIssueTotal[]
+): Promise<{ success: boolean; count: number; seriesTotals?: SeriesIssueTotal[] }> {
   const response = await request('/api/series-totals', {
     method: 'POST',
     body: JSON.stringify({ seriesTotals }),
+  });
+  return response.json();
+}
+
+/**
+ * Updates an existing series issue total record in place (Admin only),
+ * supporting renaming seriesName/volume without leaving duplicates and optionally
+ * updating matching comics in the collection.
+ */
+export async function updateSeriesTotal(
+  idOrKey: string | number,
+  payload: {
+    publisher: string;
+    seriesName: string;
+    volume?: string;
+    issueCount: number;
+    status?: 'Ongoing' | 'Completed';
+    originalSeriesName?: string;
+    originalVolume?: string;
+    updateMatchingComics?: boolean;
+  }
+): Promise<{ success: boolean; seriesTotal: SeriesIssueTotal; comicsUpdated: number }> {
+  const safeId = encodeURIComponent(String(idOrKey || 'by-key'));
+  const response = await request(`/api/series-totals/${safeId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return response.json();
+}
+
+/**
+ * Deletes a series issue total record (Admin only).
+ */
+export async function deleteSeriesTotal(
+  idOrKey: string | number,
+  meta?: { seriesName?: string; volume?: string }
+): Promise<{ success: boolean; deleted: number }> {
+  const params = new URLSearchParams();
+  if (meta?.seriesName) params.set('seriesName', meta.seriesName);
+  if (meta?.volume !== undefined) params.set('volume', meta.volume);
+  const qs = params.toString();
+  const safeId = encodeURIComponent(String(idOrKey || 'by-key'));
+  const response = await request(`/api/series-totals/${safeId}${qs ? `?${qs}` : ''}`, {
+    method: 'DELETE',
+  });
+  return response.json();
+}
+
+/**
+ * Admin: Renames or merges a creator across all records.
+ */
+export async function renameAdminCreator(
+  fromName: string,
+  toName: string
+): Promise<{ success: boolean; comicsUpdated: number }> {
+  const response = await request('/api/admin/creators/rename', {
+    method: 'POST',
+    body: JSON.stringify({ fromName, toName }),
+  });
+  return response.json();
+}
+
+/**
+ * Admin: Adds a new canonical creator role type.
+ */
+export async function addAdminCreatorType(
+  typeName: string
+): Promise<{ success: boolean; typeName: string }> {
+  const response = await request('/api/admin/creator-types', {
+    method: 'POST',
+    body: JSON.stringify({ typeName }),
+  });
+  return response.json();
+}
+
+/**
+ * Admin: Renames or merges a creator role type across all records.
+ */
+export async function renameAdminCreatorType(
+  fromType: string,
+  toType: string
+): Promise<{ success: boolean; comicsUpdated: number }> {
+  const response = await request('/api/admin/creator-types/rename', {
+    method: 'POST',
+    body: JSON.stringify({ fromType, toType }),
+  });
+  return response.json();
+}
+
+/**
+ * Admin: Deletes a canonical creator role type.
+ */
+export async function deleteAdminCreatorType(
+  typeName: string
+): Promise<{ success: boolean }> {
+  const response = await request(`/api/admin/creator-types/${encodeURIComponent(typeName)}`, {
+    method: 'DELETE',
   });
   return response.json();
 }
