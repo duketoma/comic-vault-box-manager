@@ -90,7 +90,7 @@ test.describe('Add Wishlist Comic and Auto-Generate Missing Series Wishlist', ()
     await cleanupTestData();
   });
 
-  test('Add Comic modal allows 0 copies and Box 0 for Wishlist comics', async ({ page }) => {
+  test('Add Comic modal allows 0 copies and Box -1 for Wishlist comics', async ({ page }) => {
     await page.goto('/');
 
     // Wait for the app and collection to load from database
@@ -124,9 +124,10 @@ test.describe('Add Wishlist Comic and Auto-Generate Missing Series Wishlist', ()
     const copiesInput = modal.locator('label:has-text("Copies Owned (Qty)") + input');
     await expect(copiesInput).toHaveValue('0');
 
-    // Verify Target Storage Box defaults to Box 0
+    // Verify Target Storage Box defaults to Box -1 (Wishlist, disabled)
     const boxSelect = modal.locator('label:has-text("Target Storage Box") + select');
-    await expect(boxSelect).toHaveValue('0');
+    await expect(boxSelect).toHaveValue('-1');
+    await expect(boxSelect).toBeDisabled();
 
     // Fill in required title and issue number
     const uniqueTitle = `Wishlist Hero ${Date.now()}`;
