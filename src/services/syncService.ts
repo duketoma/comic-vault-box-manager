@@ -121,13 +121,31 @@ async function executeSyncPass(options?: {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30000);
 
+    const serializedMutations = mutationsToPush.map((mut) => {
+      if (mut.entityType === 'comic' && mut.operation === 'UPSERT' && mut.payload) {
+        const comicPayload = mut.payload as { event?: string | null };
+        return {
+          ...mut,
+          payload: {
+            ...mut.payload,
+            // Preserve explicit clearing as null so JSON.stringify doesn't drop event
+            event:
+              typeof comicPayload.event === 'string' && comicPayload.event.trim()
+                ? comicPayload.event.trim()
+                : null,
+          },
+        };
+      }
+      return mut;
+    });
+
     const authHeaders = await getAuthHeaders();
     const response = await fetch(buildApiUrl('/api/sync'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         lastSyncAt: effectiveLastSyncAt,
-        mutations: mutationsToPush,
+        mutations: serializedMutations,
       }),
       signal: controller.signal,
     });

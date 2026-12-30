@@ -137,14 +137,20 @@ async function loadFirestoreCustomCreatorTypes(db: ReturnType<typeof getFirestor
   }
 }
 
+function normalizeServerComicEvent(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 function normalizeServerComicPayload(comic: Record<string, any>): Record<string, any> {
   const readingStatus =
     comic.readingStatus === 'Wishlist' || comic.reading_status === 'Wishlist'
       ? 'Wishlist'
       : comic.readingStatus || comic.reading_status || 'Unread';
+  const event = normalizeServerComicEvent(comic.event);
   if (readingStatus === 'Wishlist') {
     return {
       ...comic,
+      event,
       readingStatus: 'Wishlist',
       copiesOwned: 0,
       currentBoxId: -1,
@@ -153,6 +159,7 @@ function normalizeServerComicPayload(comic: Record<string, any>): Record<string,
   const rawBox = Number(comic.currentBoxId ?? comic.current_box_id ?? 0);
   return {
     ...comic,
+    event,
     readingStatus,
     copiesOwned: Math.max(1, Number(comic.copiesOwned ?? comic.copies_owned) || 1),
     currentBoxId: Number.isFinite(rawBox) && rawBox >= 0 ? rawBox : 0,
@@ -1128,7 +1135,11 @@ collectionRouter.post('/api/sync', async (req, res) => {
           if (isE2ETestComicId(comicId) || (mut.payload && isE2ETestComicRecord(mut.payload))) continue;
 
           if (mut.operation === 'UPSERT' && mut.payload) {
-            const incoming: Record<string, any> = { ...mut.payload, id: comicId };
+            const incoming: Record<string, any> = {
+              ...mut.payload,
+              id: comicId,
+              event: normalizeServerComicEvent(mut.payload.event),
+            };
             const existingRes = await client.query('SELECT * FROM comic_books WHERE id = $1', [comicId]);
 
             let comicToSave: Record<string, unknown> | null = null;
@@ -1393,7 +1404,11 @@ collectionRouter.post('/api/sync', async (req, res) => {
         const tombRef = userRef.collection('deleted_records').doc(`comic_${comicId}`);
 
         if (mut.operation === 'UPSERT' && mut.payload) {
-          const incoming: Record<string, any> = { ...mut.payload, id: comicId };
+          const incoming: Record<string, any> = {
+            ...mut.payload,
+            id: comicId,
+            event: normalizeServerComicEvent(mut.payload.event),
+          };
           const existingDoc = await comicRef.get();
 
           let comicToSave: Record<string, any> | null = incoming;

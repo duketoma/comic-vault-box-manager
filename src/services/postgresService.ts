@@ -69,10 +69,19 @@ export async function fetchCreatorTypes(): Promise<string[]> {
   return data.creatorTypes || [];
 }
 
+function serializeComicPayload(comic: ComicBook): Record<string, unknown> {
+  return {
+    ...comic,
+    // Preserve explicit clearing as null so JSON.stringify doesn't omit the key
+    // and cause Firestore merge writes / sync merges to retain the old event.
+    event: typeof comic.event === 'string' && comic.event.trim() ? comic.event.trim() : null,
+  };
+}
+
 export async function saveComic(comic: ComicBook) {
   const cleanComic = await prepareComic(comic);
   await request(`/api/comics/${encodeURIComponent(cleanComic.id)}`, {
-    method: 'PUT', body: JSON.stringify(cleanComic),
+    method: 'PUT', body: JSON.stringify(serializeComicPayload(cleanComic)),
   });
 }
 
@@ -83,13 +92,19 @@ export async function deleteComic(comicId: string) {
 /** Replaces the stored comic collection, including removals. */
 export async function replaceComics(comics: ComicBook[]) {
   const cleanComics = await Promise.all(comics.map(prepareComic));
-  await request('/api/comics', { method: 'PUT', body: JSON.stringify({ comics: cleanComics }) });
+  await request('/api/comics', {
+    method: 'PUT',
+    body: JSON.stringify({ comics: cleanComics.map(serializeComicPayload) }),
+  });
 }
 
 /** Transactionally saves/upserts a batch of comics without removing any existing ones. */
 export async function saveComicsBatch(comics: ComicBook[]): Promise<{ success: boolean; count: number }> {
   const cleanComics = await Promise.all(comics.map(prepareComic));
-  const res = await request('/api/comics/batch', { method: 'POST', body: JSON.stringify({ comics: cleanComics }) });
+  const res = await request('/api/comics/batch', {
+    method: 'POST',
+    body: JSON.stringify({ comics: cleanComics.map(serializeComicPayload) }),
+  });
   return (await res.json()) as { success: boolean; count: number };
 }
 
