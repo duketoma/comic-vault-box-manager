@@ -124,8 +124,8 @@ test.describe('Add Wishlist Comic and Auto-Generate Missing Series Wishlist', ()
     const copiesInput = modal.locator('label:has-text("Copies Owned (Qty)") + input');
     await expect(copiesInput).toHaveValue('0');
 
-    // Verify Target Storage Box defaults to Box -1 (Wishlist, disabled)
-    const boxSelect = modal.locator('label:has-text("Target Storage Box") + select');
+    // Verify Proposed Box Location defaults to Box -1 (Wishlist, disabled)
+    const boxSelect = modal.locator('label:has-text("Proposed Box Location") + select');
     await expect(boxSelect).toHaveValue('-1');
     await expect(boxSelect).toBeDisabled();
 
