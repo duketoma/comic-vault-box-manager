@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ComicBook,
+  EventProfile,
   StorageBox,
   StorageBoxType,
   STORAGE_BOX_PRESETS,
@@ -11,16 +12,20 @@ import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import {
   sortBoxes,
   isTrueProposedMove,
+  needsBoxingAction,
+  pullComicToStaging,
   clampBoxCapacity,
   normalizeBoxType,
   getStorageBoxPreset,
 } from '../utils/boxUtils';
 import { sortComicsByBoxOrder } from '../utils/comicSortUtils';
+import { buildEventOrderLookup } from '../utils/eventUtils';
 import { fetchBoxComics } from '../services/postgresService';
 import { 
   Boxes, 
   Layers, 
   ArrowRight, 
+  ArrowUpFromLine,
   RotateCcw, 
   Check, 
   AlertTriangle, 
@@ -39,10 +44,12 @@ import {
 } from 'lucide-react';
 const Box3DVisualizerModal = React.lazy(() => import('./Box3DVisualizerModal'));
 import ProposedMovesModal from './ProposedMovesModal';
+import BoxingAssistant from './BoxingAssistant';
 
 interface BoxManagerProps {
   boxes: StorageBox[];
   comics: ComicBook[];
+  eventProfiles?: EventProfile[];
   onUpdateComics: (updatedComics: ComicBook[]) => void;
   onUpdateBoxCapacity: (boxId: number, newCapacity: number) => void;
   onAddBox?: (boxData?: Partial<StorageBox>) => void;
@@ -69,6 +76,7 @@ const BOX_ZERO: StorageBox = {
 export const BoxManager: React.FC<BoxManagerProps> = ({
   boxes,
   comics,
+  eventProfiles = [],
   onUpdateComics,
   onUpdateBoxCapacity,
   onAddBox,
@@ -77,8 +85,12 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
   onSelectComic,
 }) => {
   const [activeBoxId, setActiveBoxId] = useState<number>(0);
+  const [boxViewMode, setBoxViewMode] = useState<'shelf' | 'boxing'>('shelf');
   const [draggedComicId, setDraggedComicId] = useState<string | null>(null);
   const [targetBulkBoxId, setTargetBulkBoxId] = useState<number>(boxes[0]?.id || 1);
+
+  const eventOrderLookup = useMemo(() => buildEventOrderLookup(eventProfiles), [eventProfiles]);
+  const stagedForBoxingCount = useMemo(() => comics.filter(needsBoxingAction).length, [comics]);
   
   // Wishlist Projection Mode Toggle & Expansion Box Type Preset
   const [includeWishlistInStats, setIncludeWishlistInStats] = useState<boolean>(false);
@@ -181,7 +193,8 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
     return allBoxes.map((box) => {
       // Current Comics in Box (respecting Wishlist toggle setting)
       const currentComics = sortComicsByBoxOrder(
-        activeStatsComics.filter((c) => (c.currentBoxId ?? 0) === box.id)
+        activeStatsComics.filter((c) => (c.currentBoxId ?? 0) === box.id),
+        eventOrderLookup
       );
       const currentUsedThickness = currentComics.reduce((sum, c) => sum + (c.sizeThickness || 1.0), 0);
       const currentCount = currentComics.length;
@@ -194,7 +207,8 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
           const hasValidProposed = c.proposedBoxId !== undefined && c.proposedBoxId !== null;
           const targetBox = hasValidProposed ? Number(c.proposedBoxId) : Number(c.currentBoxId ?? 0);
           return targetBox === box.id;
-        })
+        }),
+        eventOrderLookup
       );
       const proposedUsedThickness = proposedComics.reduce((sum, c) => sum + (c.sizeThickness || 1.0), 0);
       const proposedCount = proposedComics.length;
@@ -214,7 +228,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
         isProposedOverCapacity: box.id !== 0 && proposedUsedThickness > box.maxCapacity,
       };
     });
-  }, [boxes, activeStatsComics]);
+  }, [boxes, activeStatsComics, eventOrderLookup]);
 
   // Count total proposed relocations
   const proposedRelocationsCount = useMemo(() => {
@@ -555,6 +569,44 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
               </button>
             </div>
 
+            {/* Shelf View vs Boxing Assistant Toggle */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setBoxViewMode('shelf')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  boxViewMode === 'shelf'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs font-bold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                <Boxes className="w-3.5 h-3.5" />
+                <span>Shelf View</span>
+              </button>
+              <button
+                type="button"
+                data-testid="boxing-assistant-tab"
+                onClick={() => setBoxViewMode('boxing')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  boxViewMode === 'boxing'
+                    ? 'bg-amber-500 text-amber-950 shadow-xs font-bold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                <PackageCheck className="w-3.5 h-3.5" />
+                <span>Boxing Assistant</span>
+                {stagedForBoxingCount > 0 && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    boxViewMode === 'boxing'
+                      ? 'bg-amber-950/20 text-amber-950'
+                      : 'bg-amber-500 text-amber-950'
+                  }`}>
+                    {stagedForBoxingCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
             {/* Add Storage Box Button */}
             {onAddBox && (
               <button
@@ -734,7 +786,17 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
         )}
       </div>
 
-      {/* Main 2-Column Desktop Storage View */}
+      {/* Conditional View: Boxing Assistant vs Shelf Grid */}
+      {boxViewMode === 'boxing' ? (
+        <BoxingAssistant
+          boxes={boxes}
+          comics={comics}
+          eventProfiles={eventProfiles}
+          onCommitComics={onUpdateComics}
+          onSelectComic={onSelectComic}
+        />
+      ) : (
+      /* Main 2-Column Desktop Storage View */
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_480px] 4xl:grid-cols-[minmax(0,1fr)_540px] gap-6 items-start">
         
         {/* Left Column: Configured Boxes Shelf Grid */}
@@ -1138,25 +1200,47 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                         </div>
                       </div>
 
-                      {/* Relocate Dropdown */}
-                      <select
-                        value={(comic.proposedBoxId !== undefined && comic.proposedBoxId !== null ? comic.proposedBoxId : comic.currentBoxId) ?? 0}
-                        onChange={(e) => {
-                          const targetId = Number(e.target.value);
-                          const updated = comics.map((c) =>
-                            c.id === comic.id ? { ...c, proposedBoxId: targetId } : c
-                          );
-                          onUpdateComics(updated);
-                        }}
-                        className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-[10px] font-semibold rounded px-1.5 py-1 focus:outline-none shrink-0"
-                      >
-                        <option value={0}>Box #0 (Unallocated)</option>
-                        {sortedBoxes.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            Box #{b.id}
-                          </option>
-                        ))}
-                      </select>
+                      {/* Actions: Pull (for physical boxes > 0) + Relocate Dropdown */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {selectedBoxStat.box.id > 0 && comic.readingStatus !== 'Wishlist' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pulled = pullComicToStaging(comic);
+                              const updated = comics.map((c) => (c.id === comic.id ? pulled : c));
+                              onUpdateComics(updated);
+                            }}
+                            title={
+                              comic.proposedBoxId && Number(comic.proposedBoxId) > 0 && Number(comic.proposedBoxId) !== selectedBoxStat.box.id
+                                ? `Pull out of Box #${selectedBoxStat.box.id} to Box #0 Staging (keeps Proposed Box #${comic.proposedBoxId})`
+                                : `Pull out of Box #${selectedBoxStat.box.id} to Box #0 Staging (keeps Box #${selectedBoxStat.box.id} as Proposed Box)`
+                            }
+                            aria-label={`Pull ${comic.title || comic.seriesName || 'comic'} #${comic.issueNumber} to staging`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 text-[10px] font-bold transition-colors cursor-pointer"
+                          >
+                            <ArrowUpFromLine className="w-3 h-3" />
+                            <span>Pull</span>
+                          </button>
+                        )}
+                        <select
+                          value={(comic.proposedBoxId !== undefined && comic.proposedBoxId !== null ? comic.proposedBoxId : comic.currentBoxId) ?? 0}
+                          onChange={(e) => {
+                            const targetId = Number(e.target.value);
+                            const updated = comics.map((c) =>
+                              c.id === comic.id ? { ...c, proposedBoxId: targetId } : c
+                            );
+                            onUpdateComics(updated);
+                          }}
+                          className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-[10px] font-semibold rounded px-1.5 py-1 focus:outline-none shrink-0"
+                        >
+                          <option value={0}>Box #0 (Unallocated)</option>
+                          {sortedBoxes.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              Box #{b.id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   ))
                 )}
@@ -1167,6 +1251,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
         </div>
 
       </div>
+      )}
 
       {/* Storage Box Configuration / Edit Modal */}
       {isBoxModalOpen && (

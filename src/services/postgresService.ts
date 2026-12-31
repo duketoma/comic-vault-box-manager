@@ -2,6 +2,7 @@ import {
   BatchValuationStatus,
   ComicBook,
   ComicValuationResult,
+  EventProfile,
   PublisherProfile,
   SeriesIssueTotal,
   StorageBox,
@@ -572,6 +573,39 @@ export async function uploadPublisherLogo(
  */
 export async function deletePublisherProfile(slug: string): Promise<void> {
   await request(`/api/publishers/${encodeURIComponent(slug)}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Fetches canonical event profiles (blurbs and canonical reading orders).
+ */
+export async function fetchEvents(): Promise<EventProfile[]> {
+  const response = await request('/api/events');
+  const data = (await response.json()) as { events?: EventProfile[] };
+  return Array.isArray(data?.events) ? data.events : [];
+}
+
+/**
+ * Creates or updates a canonical event profile and reading order (Admin only).
+ */
+export async function saveEventProfile(
+  slug: string,
+  profile: Partial<EventProfile>
+): Promise<EventProfile> {
+  const response = await request(`/api/events/${encodeURIComponent(slug)}`, {
+    method: 'PUT',
+    body: JSON.stringify(profile),
+  });
+  const data = (await response.json()) as { event: EventProfile };
+  return data.event;
+}
+
+/**
+ * Deletes a canonical event profile (Admin only).
+ */
+export async function deleteEventProfile(slug: string): Promise<void> {
+  await request(`/api/events/${encodeURIComponent(slug)}`, {
     method: 'DELETE',
   });
 }

@@ -1,4 +1,7 @@
 import { StorageBox } from '../types';
+import type { CoverImageStatusFilter } from './imageUtils';
+
+export type { CoverImageStatusFilter };
 
 export const MAX_CATALOG_PUBLISH_YEAR = Math.max(new Date().getFullYear() + 2, 2026);
 export const MIN_CATALOG_PUBLISH_YEAR = 1930;
@@ -22,7 +25,8 @@ export interface CatalogFilters {
   startDate: string;
   endDate: string;
   yearRange: [number, number];
-  onlyFullArt: boolean;
+  coverImageStatus: CoverImageStatusFilter;
+  onlyFullArt: boolean; // Legacy mirror kept for backward compatibility
   viewMode: 'grid' | 'table' | 'flip';
 }
 
@@ -41,6 +45,7 @@ export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
   startDate: '',
   endDate: '',
   yearRange: [MIN_CATALOG_PUBLISH_YEAR, MAX_CATALOG_PUBLISH_YEAR],
+  coverImageStatus: 'all',
   onlyFullArt: false,
   viewMode: 'grid',
 };
@@ -75,6 +80,12 @@ export function loadSavedCatalogFilters(): CatalogFilters {
         ]
       : [MIN_CATALOG_PUBLISH_YEAR, MAX_CATALOG_PUBLISH_YEAR];
 
+    const coverImageStatus: CoverImageStatusFilter = ['all', 'none', 'front', 'full'].includes(parsed.coverImageStatus)
+      ? parsed.coverImageStatus
+      : parsed.onlyFullArt
+      ? 'full'
+      : 'all';
+
     return {
       selectedSeries: typeof parsed.selectedSeries === 'string' ? parsed.selectedSeries : 'all',
       selectedRunProgress: ['all', 'complete', 'near', 'in_progress'].includes(parsed.selectedRunProgress)
@@ -94,7 +105,8 @@ export function loadSavedCatalogFilters(): CatalogFilters {
       startDate: typeof parsed.startDate === 'string' ? parsed.startDate : '',
       endDate: typeof parsed.endDate === 'string' ? parsed.endDate : '',
       yearRange,
-      onlyFullArt: Boolean(parsed.onlyFullArt),
+      coverImageStatus,
+      onlyFullArt: coverImageStatus === 'full',
       viewMode: parsed.viewMode === 'table' || parsed.viewMode === 'flip' ? parsed.viewMode : 'grid',
     };
   } catch (err) {

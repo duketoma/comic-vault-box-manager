@@ -20,7 +20,7 @@ import {
 } from '../services/postgresService';
 import { useAuth } from '../context/AuthContext';
 import { getComicCoverUrl, formatDriveImageUrl, handleImageError, extractDriveFileId } from '../utils/imageUtils';
-import { sortBoxes } from '../utils/boxUtils';
+import { sortBoxes, isPulledComic, pullComicToStaging } from '../utils/boxUtils';
 import { formatPublicationDate, formatIsoComicDate, MONTH_NAMES } from '../utils/dateUtils';
 import { getComicSeriesInfo } from '../utils/seriesUtils';
 import { formatComicFullTitle, isYearDesignatedAnnual } from '../utils/comicSortUtils';
@@ -58,6 +58,7 @@ import {
   Upload,
   ChevronDown,
   TrendingUp,
+  ArrowUpFromLine,
   TrendingDown,
   Boxes,
   ZoomIn
@@ -1359,11 +1360,19 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                   </span>
                 )}
 
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/85 dark:bg-slate-800/85 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold shadow-2xs">
-                  <Boxes className="w-3.5 h-3.5 text-sky-500" />
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold shadow-2xs ${
+                    readingStatus !== 'Wishlist' && boxId === 0 && Number(comic.proposedBoxId) > 0
+                      ? 'bg-amber-50/95 dark:bg-amber-950/70 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-300'
+                      : 'bg-white/85 dark:bg-slate-800/85 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <Boxes className={`w-3.5 h-3.5 ${readingStatus !== 'Wishlist' && boxId === 0 && Number(comic.proposedBoxId) > 0 ? 'text-amber-500' : 'text-sky-500'}`} />
                   <span>
                     {readingStatus === 'Wishlist' || boxId < 0
                       ? 'Wishlist'
+                      : boxId === 0 && Number(comic.proposedBoxId) > 0
+                      ? `Pulled · Staging (Proposed Box #${comic.proposedBoxId})`
                       : boxId === 0
                       ? 'Box #0 (Staging)'
                       : `Box #${boxId}`}
@@ -1558,7 +1567,48 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
               
               {/* Box Location */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">Stored Box Location</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                    {readingStatus !== 'Wishlist' && isPulledComic(comic)
+                      ? 'Current Location (Pulled)'
+                      : 'Stored Box Location'}
+                  </label>
+                  {readingStatus !== 'Wishlist' && !isEditing && (comic.currentBoxId ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pulled = pullComicToStaging(comic);
+                        setBoxId(0);
+                        onUpdateComic(pulled);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700 text-[10px] font-bold transition-colors cursor-pointer"
+                      title={`Pull comic out of Box #${comic.currentBoxId} into Box #0 staging`}
+                    >
+                      <ArrowUpFromLine className="w-3 h-3" />
+                      <span>Pull</span>
+                    </button>
+                  )}
+                  {readingStatus !== 'Wishlist' && !isEditing && isPulledComic(comic) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetBox = Number(comic.proposedBoxId);
+                        setBoxId(targetBox);
+                        onUpdateComic({
+                          ...comic,
+                          currentBoxId: targetBox,
+                          proposedBoxId: targetBox,
+                          updatedAt: new Date().toISOString(),
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300/80 dark:border-emerald-700 text-[10px] font-bold transition-colors cursor-pointer"
+                      title={`Return comic directly to Box #${comic.proposedBoxId}`}
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>Return to Box #{comic.proposedBoxId}</span>
+                    </button>
+                  )}
+                </div>
                 <select
                   disabled={!isEditing}
                   value={readingStatus === 'Wishlist' ? -1 : boxId}
@@ -1586,6 +1636,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     </option>
                   ))}
                 </select>
+                {readingStatus !== 'Wishlist' && boxId === 0 && Number(comic.proposedBoxId) > 0 && (
+                  <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+                    <span>Proposed Storage Location:</span>
+                    <span className="font-black">Box #{comic.proposedBoxId}</span>
+                  </div>
+                )}
               </div>
 
               {/* Reading Status */}

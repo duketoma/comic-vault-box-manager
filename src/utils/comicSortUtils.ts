@@ -1,6 +1,7 @@
 import { ComicBook } from '../types';
 import { parseTitleAndIssue } from './titleParser';
 import { compareComicDates } from './dateUtils';
+import { slugifyEvent, getComicCanonicalOrderKey } from './eventUtils';
 
 export interface ParsedIssueNumber {
   prefix: string; // E.g. 'annual', 'tpb', 'special', etc.
@@ -486,6 +487,7 @@ export interface MultiSortOptions {
   criteria: SortCriterion[];
   separateAnnuals: boolean; // default true
   emptyEventPlacement?: 'first' | 'last'; // default 'last'
+  eventOrderLookup?: Map<string, Map<string, number>>; // canonical reading orders by event slug
 }
 
 export interface SortPreset {
@@ -541,11 +543,12 @@ export const SORT_PRESETS: SortPreset[] = [
   },
   {
     id: 'events_first',
-    label: 'Crossover Events First',
+    label: 'Crossover Events (Reading Order)',
     shortLabel: 'Crossover Events',
-    description: 'Crossover Event, Series Name, Issue Number',
+    description: 'Crossover Event, Canonical Reading Order / Release Date, Series, Issue',
     criteria: [
       { id: 'crit-evt', field: 'event', direction: 'asc' },
+      { id: 'crit-year', field: 'publicationYear', direction: 'asc' },
       { id: 'crit-series', field: 'seriesName', direction: 'asc' },
       { id: 'crit-issue', field: 'issueNumber', direction: 'asc' },
     ],
@@ -814,6 +817,34 @@ export function compareComicsMultiSort(
 ): number {
   if (Array.isArray(options.criteria)) {
     for (const criterion of options.criteria) {
+      // When comparing two comics within the exact same non-empty Crossover Event,
+      // apply canonical event reading order first, then chronological release date.
+      if (criterion.field === 'event') {
+        const evA = (a.event || '').trim();
+        const evB = (b.event || '').trim();
+        if (evA && evB && slugifyEvent(evA) === slugifyEvent(evB)) {
+          const eventSlug = slugifyEvent(evA);
+          const orderMap = options.eventOrderLookup?.get(eventSlug);
+          if (orderMap && orderMap.size > 0) {
+            const keyA = getComicCanonicalOrderKey(a);
+            const keyB = getComicCanonicalOrderKey(b);
+            const rankA = orderMap.has(keyA) ? orderMap.get(keyA)! : (a.id && orderMap.has(a.id) ? orderMap.get(a.id)! : undefined);
+            const rankB = orderMap.has(keyB) ? orderMap.get(keyB)! : (b.id && orderMap.has(b.id) ? orderMap.get(b.id)! : undefined);
+            if (rankA !== undefined && rankB !== undefined && rankA !== rankB) {
+              return rankA - rankB;
+            }
+            if (rankA !== undefined && rankB === undefined) return -1;
+            if (rankA === undefined && rankB !== undefined) return 1;
+          }
+          // Default reading order inside an event: chronological release date
+          const dateDiff = compareComicDates(a, b);
+          if (dateDiff !== 0) {
+            return dateDiff;
+          }
+          continue;
+        }
+      }
+
       const diff = compareComicsByField(a, b, criterion.field, options);
       if (diff !== 0) {
         // Special case: if sorting by event and one item has no event,
@@ -853,8 +884,16 @@ export function sortComicsMultiSort(
  * Publisher (asc) -> Event (asc, empty event placed last so Event comics are first) -> Series Name (asc) -> Issue Number (asc).
  * Annuals are separated.
  */
-export function sortComicsByBoxOrder(comics: ComicBook[]): ComicBook[] {
+export function sortComicsByBoxOrder(
+  comics: ComicBook[],
+  eventOrderLookup?: Map<string, Map<string, number>>
+): ComicBook[] {
   if (!Array.isArray(comics)) return [];
-  return sortComicsMultiSort(comics, DEFAULT_MULTI_SORT_OPTIONS);
+  return sortComicsMultiSort(
+    comics,
+    eventOrderLookup
+      ? { ...DEFAULT_MULTI_SORT_OPTIONS, eventOrderLookup }
+      : DEFAULT_MULTI_SORT_OPTIONS
+  );
 }
 

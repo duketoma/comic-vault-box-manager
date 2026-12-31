@@ -1,4 +1,4 @@
-import { ComicBook, PublisherProfile, ReadingStatus, SeriesIssueTotal, StorageBox } from '../types';
+import { ComicBook, EventProfile, PublisherProfile, ReadingStatus, SeriesIssueTotal, StorageBox } from '../types';
 import { DEFAULT_BOXES, INITIAL_COMICS, isSampleComicId } from '../data/initialData';
 import { sortBoxes } from '../utils/boxUtils';
 import { prepareComic } from './postgresService';
@@ -959,5 +959,39 @@ export async function saveCachedPublishers(publishers: PublisherProfile[]): Prom
     });
   } catch (err) {
     console.warn('Failed to cache publishers in IndexedDB:', err);
+  }
+}
+
+/**
+ * Reads cached canonical event profiles from IndexedDB metadata store.
+ */
+export async function loadCachedEvents(): Promise<EventProfile[]> {
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction([STORE_META], 'readonly');
+    const rec = await getFromStore<{ key: string; value: EventProfile[] }>(
+      tx.objectStore(STORE_META),
+      'events_cache'
+    );
+    return Array.isArray(rec?.value) ? rec.value : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists canonical event profiles into IndexedDB metadata store for offline access.
+ */
+export async function saveCachedEvents(events: EventProfile[]): Promise<void> {
+  try {
+    const db = await openLocalDb();
+    const tx = db.transaction([STORE_META], 'readwrite');
+    tx.objectStore(STORE_META).put({ key: 'events_cache', value: events });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('Failed to cache events in IndexedDB:', err);
   }
 }

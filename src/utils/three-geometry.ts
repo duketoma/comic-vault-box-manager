@@ -39,12 +39,26 @@ export interface ComicGeometry {
   title: string;
   comic: ComicBook;
   position: THREE.Vector3;
+  rotation?: THREE.Euler;
   thickness: number;
   geometry: THREE.BoxGeometry;
   material: THREE.Material | THREE.Material[];
   mesh?: THREE.Mesh;
   coverUrl?: string;
   highlighted: boolean;
+}
+
+/**
+ * Deterministic pseudo-random helper in [-1, 1] so scattered Box #0 comics keep stable positions.
+ */
+function seededSignedNoise(seedStr: string, salt: number): number {
+  let hash = 2166136261 ^ salt;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const normalized = ((hash >>> 0) % 10000) / 10000;
+  return normalized * 2 - 1;
 }
 
 /**
@@ -299,10 +313,90 @@ export function createBoxStack(
   comics: ComicBook[],
   highlightedComicId?: string
 ): BoxStack {
+  const isTableScatter = box.id === 0;
   const innerDimensions = calculateBoxInnerDimensions(box.maxCapacity);
+
+  // For Box #0 (Staging), size the logical area so the walnut table & cutting mat fit the scatter cleanly
+  if (isTableScatter) {
+    const count = Math.max(comics.length, 1);
+    const cols = Math.min(8, Math.max(3, Math.ceil(Math.sqrt(count * 1.4))));
+    const rows = Math.ceil(count / cols);
+    const spreadWidth = Math.max(10.0, cols * 2.55 + 2.0);
+    const spreadDepth = Math.max(9.0, rows * 3.05 + 2.2);
+    innerDimensions.width = Math.min(20.0, spreadWidth);
+    innerDimensions.depth = Math.min(18.0, spreadDepth);
+  }
 
   const comicGeometries: ComicGeometry[] = [];
   let totalThickness = 0;
+
+  if (isTableScatter) {
+    // Match tableTopY computed in buildVaultRoomEnvironment (+ slight offset above the cutting mat)
+    const tableTopY = -innerDimensions.height / 2 - BOX_DIMENSIONS.WALL_THICKNESS;
+    const matTopY = tableTopY + 0.032;
+
+    const count = Math.max(comics.length, 1);
+    const cols = Math.min(8, Math.max(3, Math.ceil(Math.sqrt(count * 1.4))));
+    const rows = Math.ceil(count / cols);
+    const usableW = Math.max(6.0, innerDimensions.width + 6.0);
+    const usableD = Math.max(6.0, innerDimensions.depth - 0.8);
+    const cellW = usableW / cols;
+    const cellD = usableD / rows;
+
+    for (let i = 0; i < comics.length; i++) {
+      const comic = comics[i];
+      const thicknessMultiplier = normalizeThickness(comic.sizeThickness);
+      totalThickness += thicknessMultiplier;
+      const thickness = Math.max(
+        thicknessMultiplier * COMIC_DIMENSIONS.UNIT_THICKNESS,
+        COMIC_DIMENSIONS.MIN_THICKNESS
+      );
+
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const baseGridX = -usableW / 2 + cellW * (col + 0.5);
+      const baseGridZ = -usableD / 2 + cellD * (row + 0.5);
+
+      const seedKey = `${comic.id || comic.title || i}`;
+      const jitterX = seededSignedNoise(seedKey, 11) * Math.min(0.65, cellW * 0.28);
+      const jitterZ = seededSignedNoise(seedKey, 29) * Math.min(0.65, cellD * 0.26);
+      const yaw = seededSignedNoise(seedKey, 53) * 0.42; // ~±24 deg organic tabletop scatter
+
+      // Stack slightly in Y order so overlapping comics never z-fight
+      const stackLift = (i % 16) * 0.012 + Math.floor(i / 16) * 0.095;
+      const y = matTopY + thickness / 2 + stackLift;
+
+      const position = new THREE.Vector3(baseGridX + jitterX, y, baseGridZ + jitterZ);
+      // YXZ order: rotate -90° around X so front cover (+Z) faces straight UP (+Y), then spin by yaw around Y
+      const rotation = new THREE.Euler(-Math.PI / 2, yaw, 0, 'YXZ');
+
+      const geometry = createComicGeometry(thickness);
+      const material = createComicFaceMaterials(comic);
+      const highlighted = comic.id === highlightedComicId;
+
+      comicGeometries.push({
+        id: comic.id,
+        title: comic.title,
+        comic,
+        position,
+        rotation,
+        thickness,
+        geometry,
+        material,
+        coverUrl: comic.coverImage,
+        highlighted,
+      });
+    }
+
+    return {
+      boxId: box.id,
+      boxName: box.name,
+      innerDimensions,
+      comics: comicGeometries,
+      totalThickness,
+      isOverCapacity: false,
+    };
+  }
 
   // Precompute raw thicknesses to detect if a soft-clamped mega-container (>320u) needs Z compression
   const rawThicknesses: number[] = [];
@@ -380,14 +474,15 @@ export function createBoxStack(
  */
 export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Group {
   const group = new THREE.Group();
+  const isTableScatter = stack.boxId === 0 || box?.id === 0;
 
-  // 1. Build the physical storage box model
-  if (box) {
+  // 1. Build the physical storage box model (skip for Box #0 scattered tabletop view)
+  if (box && !isTableScatter) {
     const boxMesh = buildStorageBoxMesh(box, stack.innerDimensions);
     group.add(boxMesh);
   }
 
-  // 2. Build comic meshes & automatic Series Divider Tabs
+  // 2. Build comic meshes & automatic Series Divider Tabs (skip dividers for scattered Box #0)
   const dividerMat = new THREE.MeshStandardMaterial({
     color: 0xf1f5f9,
     roughness: 0.45,
@@ -406,7 +501,7 @@ export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Gr
     const seriesKey = seriesLabel.toLowerCase();
 
     // Insert archival series divider tab whenever the series changes (grouped so it leans with the stack)
-    if (seriesKey && seriesKey !== lastSeriesKey && dividerCount < MAX_DIVIDERS) {
+    if (!isTableScatter && seriesKey && seriesKey !== lastSeriesKey && dividerCount < MAX_DIVIDERS) {
       lastSeriesKey = seriesKey;
       const tabSlot = dividerCount % 3; // stagger left (-0.7), center (0), right (+0.7)
       const tabOffsetX = (tabSlot - 1) * 0.72;
@@ -449,6 +544,10 @@ export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Gr
 
     const mesh = new THREE.Mesh(comicGeo.geometry, comicGeo.material);
     mesh.position.copy(comicGeo.position);
+    if (comicGeo.rotation) {
+      mesh.rotation.order = comicGeo.rotation.order;
+      mesh.rotation.copy(comicGeo.rotation);
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
@@ -457,8 +556,11 @@ export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Gr
     (mesh.userData as any).comicTitle = comicGeo.title;
     (mesh.userData as any).comic = comicGeo.comic;
     (mesh.userData as any).stackIndex = i;
+    (mesh.userData as any).isTableScattered = isTableScatter;
     (mesh.userData as any).basePosition = comicGeo.position.clone();
-    (mesh.userData as any).baseRotation = new THREE.Euler(0, 0, 0);
+    (mesh.userData as any).baseRotation = comicGeo.rotation
+      ? comicGeo.rotation.clone()
+      : new THREE.Euler(0, 0, 0);
     (mesh.userData as any).targetFlipRotX = 0;
     (mesh.userData as any).targetFlipOffsetZ = 0;
 
@@ -595,7 +697,7 @@ export function stepShortboxFlipParting(
   const lerpAlpha = Math.min(1, delta * 10);
 
   comicMeshes.forEach((mesh) => {
-    if ((mesh.userData as any).isPulled) return;
+    if ((mesh.userData as any).isPulled || (mesh.userData as any).isTableScattered) return;
     const basePos = (mesh.userData as any).basePosition as THREE.Vector3 | undefined;
     if (!basePos) return;
     const targetRotX = Number((mesh.userData as any).targetFlipRotX || 0);
@@ -621,6 +723,13 @@ export function stepShortboxFlipParting(
  */
 export function calculateCameraPosition(stack: BoxStack): THREE.Vector3 {
   const { innerDimensions } = stack;
+  if (stack.boxId === 0) {
+    // Elevated tabletop angle looking down over all scattered face-up staging comics
+    const spreadScale = Math.max(innerDimensions.width, innerDimensions.depth);
+    const cameraY = Math.max(10.5, spreadScale * 0.78);
+    const cameraZ = Math.max(9.5, innerDimensions.depth * 0.78 + 3.2);
+    return new THREE.Vector3(0, cameraY, cameraZ);
+  }
   const extraDepth = Math.max(0, innerDimensions.depth - 9.5);
 
   const cameraX = innerDimensions.width * 1.6 + extraDepth * 0.35;

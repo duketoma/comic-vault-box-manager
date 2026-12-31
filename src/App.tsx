@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ComicBook, PublisherProfile, ReadingStatus, StorageBox, SeriesIssueTotal } from './types';
+import { ComicBook, EventProfile, PublisherProfile, ReadingStatus, StorageBox, SeriesIssueTotal } from './types';
 import { DEFAULT_BOXES, INITIAL_COMICS, isSampleComicId } from './data/initialData';
 import { Navbar } from './components/Navbar';
 import { CollectionCatalog } from './components/CollectionCatalog';
@@ -26,12 +26,14 @@ import {
   deleteLocalBoxAndEnqueue,
   deleteLocalComicAndEnqueue,
   getLocalActiveUserId,
+  loadCachedEvents,
   loadCachedPublishers,
   loadLocalSnapshot,
   LocalDbSnapshot,
   putLocalBoxesDirect,
   putLocalComicsDirect,
   replaceAllLocalComicsAndEnqueue,
+  saveCachedEvents,
   saveCachedPublishers,
   saveLocalBoxAndEnqueue,
   saveLocalComicAndEnqueue,
@@ -45,6 +47,7 @@ import { performBidirectionalSync, SyncStatusState } from './services/syncServic
 import {
   deleteBox,
   deleteComic,
+  fetchEvents,
   fetchPublishers,
   loadCollection,
   replaceComics,
@@ -53,6 +56,7 @@ import {
   saveComic,
   saveComicsBatch,
 } from './services/postgresService';
+import { pullComicToStaging } from './utils/boxUtils';
 import {
   sortBoxes,
   clampBoxCapacity,
@@ -101,6 +105,7 @@ export default function App() {
   }, []);
   const [statsSubTab, setStatsSubTab] = useState<'events' | 'series' | 'creators' | 'characters' | 'publishers' | 'achievements' | 'general'>('events');
   const [publishers, setPublishers] = useState<PublisherProfile[]>([]);
+  const [eventProfiles, setEventProfiles] = useState<EventProfile[]>([]);
   const [selectedShowcasePublisher, setSelectedShowcasePublisher] = useState<string | null>(null);
   const [adminInitialTab, setAdminInitialTab] = useState<'proposals' | 'series_totals' | 'publishers' | 'creators_roles' | 'users' | 'audit' | undefined>(undefined);
   const [adminInitialPublisherName, setAdminInitialPublisherName] = useState<string | null>(null);
@@ -409,6 +414,15 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  const refreshEvents = useCallback(() => {
+    return fetchEvents()
+      .then((fresh) => {
+        setEventProfiles(fresh);
+        void saveCachedEvents(fresh);
+      })
+      .catch(() => {});
+  }, []);
+
   // 1. Hydrate immediately from IndexedDB/localStorage on startup, then load collection / sync
   useEffect(() => {
     let active = true;
@@ -417,7 +431,13 @@ export default function App() {
         if (active && cached.length > 0) setPublishers(cached);
       })
       .catch(() => {});
+    loadCachedEvents()
+      .then((cached) => {
+        if (active && cached.length > 0) setEventProfiles(cached);
+      })
+      .catch(() => {});
     void refreshPublishers();
+    void refreshEvents();
     loadLocalSnapshot()
       .then((localSnapshot) => {
         if (!active) return;
@@ -468,6 +488,7 @@ export default function App() {
         if (cancelled) return;
         await refreshCollectionData(true);
         void refreshPublishers();
+        void refreshEvents();
         return;
       }
 
@@ -483,6 +504,7 @@ export default function App() {
         if (currentUid) {
           await refreshCollectionData(true);
           void refreshPublishers();
+          void refreshEvents();
         }
       }
     };
@@ -491,7 +513,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [firebaseUser?.uid, refreshCollectionData, refreshPublishers, updateOutboxStatus]);
+  }, [firebaseUser?.uid, refreshCollectionData, refreshPublishers, refreshEvents, updateOutboxStatus]);
 
   // 2. Auto-sync when returning to Wi-Fi / online or unlocking mobile screen
   useEffect(() => {
@@ -585,9 +607,18 @@ export default function App() {
     const nowIso = new Date().toISOString();
 
     // Defensively ensure that if currentBoxId was directly changed and proposedBoxId was still
-    // pointing to the old box, proposedBoxId is synchronized to prevent a phantom proposed move.
+    // pointing to the old box, proposedBoxId is synchronized to prevent a phantom proposed move —
+    // EXCEPT when pulling a comic out of a physical box into Box #0 staging (proposedBoxId intentionally
+    // retains the origin box so the Boxing Assistant knows where it belongs).
+    const isPullToStaging =
+      Boolean(existing) &&
+      (existing?.currentBoxId ?? 0) > 0 &&
+      updatedComic.currentBoxId === 0 &&
+      Number(updatedComic.proposedBoxId) === Number(existing?.currentBoxId);
     const isBoxChanged = existing && updatedComic.currentBoxId !== existing.currentBoxId;
-    const resolvedProposedBoxId = isBoxChanged && updatedComic.proposedBoxId === existing.currentBoxId
+    const resolvedProposedBoxId = isPullToStaging
+      ? Number(existing!.currentBoxId)
+      : isBoxChanged && updatedComic.proposedBoxId === existing.currentBoxId
       ? updatedComic.currentBoxId
       : updatedComic.proposedBoxId ?? updatedComic.currentBoxId;
 
@@ -608,6 +639,32 @@ export default function App() {
       .then(() => triggerSync());
     saveComic(cleanComic).catch(() => {});
   };
+
+  const handlePullComics = useCallback((comicIds: string[]) => {
+    if (!Array.isArray(comicIds) || comicIds.length === 0) return;
+    const idSet = new Set(comicIds);
+    const nowIso = new Date().toISOString();
+    const changed: ComicBook[] = [];
+    const nextComics = comicsRef.current.map((c) => {
+      if (!idSet.has(c.id)) return c;
+      const pulled = pullComicToStaging(c, nowIso);
+      if (pulled !== c) {
+        changed.push(normalizeLocalComic(pulled));
+        return changed[changed.length - 1];
+      }
+      return c;
+    });
+    if (changed.length === 0) return;
+    setComics(nextComics);
+    setSelectedComic((prev) => (prev ? changed.find((c) => c.id === prev.id) || prev : null));
+    const baseStatusMap = new Map<string, ReadingStatus>(
+      comicsRef.current.map((c) => [c.id, c.readingStatus])
+    );
+    saveLocalComicsBatchAndEnqueue(changed, baseStatusMap)
+      .then(updateOutboxStatus)
+      .then(() => triggerSync());
+    saveComicsBatch(changed).catch(() => {});
+  }, [triggerSync, updateOutboxStatus]);
 
   const handleUpdateAllComics = (updatedComics: ComicBook[]) => {
     const nowIso = new Date().toISOString();
@@ -1205,6 +1262,13 @@ export default function App() {
                 uiStylePrefs={uiStylePrefs}
                 publisherProfiles={publishers}
                 onViewPublisherShowcase={handleViewPublisherInShowcase}
+                eventProfiles={eventProfiles}
+                isAdmin={isAdmin}
+                onEventsChanged={(next) => {
+                  setEventProfiles(next);
+                  void saveCachedEvents(next);
+                }}
+                onPullComics={handlePullComics}
               />
             )}
 
@@ -1222,6 +1286,7 @@ export default function App() {
               <BoxManager
                 boxes={boxes}
                 comics={comics}
+                eventProfiles={eventProfiles}
                 onUpdateComics={handleUpdateAllComics}
                 onUpdateBoxCapacity={handleUpdateBoxCapacity}
                 onAddBox={handleAddBox}
@@ -1267,6 +1332,12 @@ export default function App() {
                   onClearInitialSelectedPublisher={() => setSelectedShowcasePublisher(null)}
                   onViewPublisherInCatalog={handleViewPublisherInCatalog}
                   onOpenAdminPublishers={isAdmin ? handleOpenAdminPublishers : undefined}
+                  eventProfiles={eventProfiles}
+                  isAdmin={isAdmin}
+                  onEventsChanged={(next) => {
+                    setEventProfiles(next);
+                    void saveCachedEvents(next);
+                  }}
                 />
               </React.Suspense>
             )}

@@ -10,6 +10,7 @@ import { importsAndExportsRouter } from './routes/importsAndExports';
 import { valuationRouter } from './routes/valuation';
 import { proposalsRouter } from './routes/proposals';
 import { publishersRouter } from './routes/publishers';
+import { eventsRouter } from './routes/events';
 import { FIREBASE_PROJECT_ID } from './firebaseAdmin';
 
 /**
@@ -59,6 +60,7 @@ export function createApp(): express.Express {
   app.use(valuationRouter);
   app.use(proposalsRouter);
   app.use(publishersRouter);
+  app.use(eventsRouter);
 
   return app;
 }

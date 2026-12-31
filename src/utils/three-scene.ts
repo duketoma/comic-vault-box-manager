@@ -447,9 +447,4 @@ export function disposeScene(context: SceneContext) {
 
   scene.clear();
   renderer.dispose();
-  try {
-    renderer.forceContextLoss();
-  } catch {
-    // ignore if context was already lost or unavailable
-  }
 }

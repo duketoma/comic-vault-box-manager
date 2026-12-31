@@ -79,6 +79,23 @@
 //   - createdAt: string | timestamp (optional) - Creation timestamp
 //   - updatedAt: string | timestamp (optional) - Last updated timestamp
 //
+// Collection: events
+// Document ID: {eventSlug}
+// Fields:
+//   - slug: string (required, 1..128 chars, matches document ID) - Canonical event slug
+//   - name: string (required, 1..200 chars) - Canonical event display name
+//   - aliases: list (optional, <=30 items) - Alternate event names for matching
+//   - blurb: string (optional, <=10000 chars) - Editorial event summary/blurb
+//   - publisher: string (optional, <=200 chars) - Primary publisher name
+//   - startYear: number (optional) - Event start year
+//   - endYear: number (optional) - Event end year
+//   - accentColor: string (optional, <=30 chars) - Theme accent color value
+//   - issueOrder: list (optional, <=2000 items) - Canonical reading order comic IDs
+//   - updatedByUid: string (optional, <=128 chars) - Last editor Firebase Auth UID
+//   - updatedByName: string (optional, <=200 chars) - Last editor display name/email
+//   - createdAt: string | timestamp (optional) - Creation timestamp
+//   - updatedAt: string | timestamp (optional) - Last updated timestamp
+//
 // Collection: catalog_proposals
 // Document ID: {proposalId}
 // Subcollection: catalog_proposals/{proposalId}/votes/{voterUid}
@@ -208,6 +225,31 @@ service cloud.firestore {
           data.updatedAt is timestamp);
     }
 
+    function isValidEvent(data) {
+      return hasRequiredFields(['slug', 'name']) &&
+        validStringLength('slug', 1, 128) &&
+        validStringLength('name', 1, 200) &&
+        isValidOptionalString('blurb', 10000) &&
+        isValidOptionalString('publisher', 200) &&
+        isValidOptionalString('accentColor', 30) &&
+        isValidOptionalString('updatedByUid', 128) &&
+        isValidOptionalString('updatedByName', 200) &&
+        (!('aliases' in data) || data.aliases == null ||
+          (data.aliases is list && data.aliases.size() <= 30)) &&
+        (!('issueOrder' in data) || data.issueOrder == null ||
+          (data.issueOrder is list && data.issueOrder.size() <= 2000)) &&
+        (!('startYear' in data) || data.startYear == null ||
+          data.startYear is number) &&
+        (!('endYear' in data) || data.endYear == null ||
+          data.endYear is number) &&
+        (!('createdAt' in data) || data.createdAt == null ||
+          (data.createdAt is string && data.createdAt.size() <= 100) ||
+          data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt == null ||
+          (data.updatedAt is string && data.updatedAt.size() <= 100) ||
+          data.updatedAt is timestamp);
+    }
+
     // ===============================================================
     // 1. Private User Profile & Subcollections (Strict Owner / Admin Access)
     // ===============================================================
@@ -294,6 +336,13 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create, update: if isAdmin() && isValidPublisher(request.resource.data) &&
         request.resource.data.slug == publisherSlug;
+      allow delete: if isAdmin();
+    }
+
+    match /events/{eventSlug} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidEvent(request.resource.data) &&
+        request.resource.data.slug == eventSlug;
       allow delete: if isAdmin();
     }
 

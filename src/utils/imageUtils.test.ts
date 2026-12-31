@@ -6,7 +6,9 @@ import {
   hasFullCoverWord,
   parseStrictFullCoverFileName,
   doesFullCoverMatchComic,
-  scoreFullCoverMatch
+  scoreFullCoverMatch,
+  hasRealCoverUrl,
+  matchesCoverImageStatus
 } from './imageUtils';
 import { isYearDesignatedAnnual, formatComicFullTitle, formatComicOptionLabel } from './comicSortUtils';
 import { ComicBook } from '../types';
@@ -626,5 +628,32 @@ assert(matchedWolvParens?.id === 'wolv-v2-1', `Wolverine (Vol. 2) #1.webp matche
 // Wolverine Vol. 2 #2.webp must match Wolverine #2 (Vol. 2)
 const matchedWolvV2_2 = findBestMatchingComic('Wolverine Vol. 2 #2.webp', wolverineCandidates);
 assert(matchedWolvV2_2?.id === 'wolv-v2-2', `Wolverine Vol. 2 #2.webp matches Wolverine #2 from Vol. 2 (got ${matchedWolvV2_2?.id})`);
+
+// Cover Image Status filter checks ('front' includes comics that also have wraparound art)
+assert(!hasRealCoverUrl(''), 'Empty cover URL is not real');
+assert(!hasRealCoverUrl('NoImage.webp'), 'NoImage.webp sentinel is not real');
+assert(!hasRealCoverUrl('/assets/noimage_fallback.webp'), 'URL containing noimage is not real');
+assert(hasRealCoverUrl('https://example.com/cover.webp'), 'Valid cover URL is real');
+
+const noImgComic = { coverImage: 'NoImage.webp', coverImageFull: '' };
+const frontOnlyComic = { coverImage: 'https://example.com/front.webp' };
+const wrapComic = { coverImage: 'https://example.com/front.webp', coverImageFull: 'https://example.com/full.webp' };
+const fullOnlyComic = { coverImage: 'NoImage.webp', coverImageFull: 'https://example.com/full.webp' };
+
+assert(matchesCoverImageStatus(noImgComic, 'none'), 'NoImage comic matches none');
+assert(!matchesCoverImageStatus(noImgComic, 'front'), 'NoImage comic does not match front');
+assert(!matchesCoverImageStatus(noImgComic, 'full'), 'NoImage comic does not match full');
+
+assert(matchesCoverImageStatus(frontOnlyComic, 'front'), 'Front-only comic matches front');
+assert(!matchesCoverImageStatus(frontOnlyComic, 'none'), 'Front-only comic does not match none');
+assert(!matchesCoverImageStatus(frontOnlyComic, 'full'), 'Front-only comic does not match full');
+
+assert(matchesCoverImageStatus(wrapComic, 'front'), 'Wraparound comic with front cover matches front (inclusive)');
+assert(matchesCoverImageStatus(wrapComic, 'full'), 'Wraparound comic matches full');
+assert(!matchesCoverImageStatus(wrapComic, 'none'), 'Wraparound comic does not match none');
+
+assert(matchesCoverImageStatus(fullOnlyComic, 'full'), 'Full-only comic matches full');
+assert(!matchesCoverImageStatus(fullOnlyComic, 'none'), 'Full-only comic does not match none');
+assert(!matchesCoverImageStatus(fullOnlyComic, 'front'), 'Full-only comic without real front does not match front');
 
 console.log('All imageUtils test assertions passed!');

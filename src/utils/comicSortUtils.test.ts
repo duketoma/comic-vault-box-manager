@@ -7,6 +7,7 @@ import {
   sortComicsMultiSort,
   sortComicsByBoxOrder,
 } from './comicSortUtils';
+import { buildEventOrderLookup, slugifyEvent } from './eventUtils';
 import {
   getMonthIndex,
   parseDayFromDate,
@@ -281,5 +282,63 @@ assert.strictEqual(sortedByBoxOrder[0].event, 'Evolutionary War');
 assert.strictEqual(sortedByBoxOrder[1].event, 'Evolutionary War');
 assert.strictEqual(sortedByBoxOrder[2].event, undefined);
 console.log('✓ sortComicsByBoxOrder places Event comics first (e.g. Evolutionary War in Box #17)');
+
+// Canonical event reading order & release-date fallback tests
+assert.strictEqual(slugifyEvent('Age of Apocalypse!'), 'age-of-apocalypse');
+const evtComics = [
+  createMockComic({
+    id: 'ev-alpha',
+    masterComicId: 'm-alpha',
+    title: 'X-Men Alpha',
+    seriesName: 'X-Men',
+    issueNumber: '1',
+    publisher: 'Marvel Comics',
+    event: 'Age of Apocalypse',
+    publicationYear: 1995,
+    publicationMonth: 'February',
+  }),
+  createMockComic({
+    id: 'ev-astonishing',
+    masterComicId: 'm-astonishing',
+    title: 'Astonishing X-Men',
+    seriesName: 'Astonishing X-Men',
+    issueNumber: '1',
+    publisher: 'Marvel Comics',
+    event: 'Age of Apocalypse',
+    publicationYear: 1995,
+    publicationMonth: 'March',
+  }),
+  createMockComic({
+    id: 'ev-factor',
+    masterComicId: 'm-factor',
+    title: 'Factor X',
+    seriesName: 'Factor X',
+    issueNumber: '1',
+    publisher: 'Marvel Comics',
+    event: 'Age of Apocalypse',
+    publicationYear: 1995,
+    publicationMonth: 'March',
+  }),
+];
+
+// Without canonical order: chronological release date (Feb before March)
+const byReleaseDate = sortComicsByBoxOrder(evtComics);
+assert.strictEqual(byReleaseDate[0].id, 'ev-alpha', 'Without canonical order, Feb issue precedes March issues');
+
+// With canonical order: custom reading order puts Factor X before Astonishing X-Men and Alpha last
+const lookup = buildEventOrderLookup([
+  {
+    slug: 'age-of-apocalypse',
+    name: 'Age of Apocalypse',
+    issueOrder: ['m-factor', 'm-astonishing', 'm-alpha'],
+  },
+]);
+const byCanonical = sortComicsByBoxOrder(evtComics, lookup);
+assert.deepStrictEqual(
+  byCanonical.map((c) => c.id),
+  ['ev-factor', 'ev-astonishing', 'ev-alpha'],
+  'Canonical event order overrides default release date sort'
+);
+console.log('✓ Canonical event ordering and release-date fallback verified');
 
 console.log('\nALL COMIC SORTING & DATE TESTS PASSED SUCCESSFULLY! 🚀');

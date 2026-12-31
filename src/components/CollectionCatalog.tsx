@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue, useCallback } from 'react';
-import { ComicBook, PublisherProfile, StorageBox, SeriesIssueTotal, COMIC_FORMATS } from '../types';
+import { ComicBook, EventProfile, PublisherProfile, StorageBox, SeriesIssueTotal, COMIC_FORMATS } from '../types';
 import { findPublisherProfile } from '../utils/publisherUtils';
-import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
+import { buildEventOrderLookup, findEventProfile } from '../utils/eventUtils';
+import { CoverImageStatusFilter, getComicCoverUrl, handleImageError, hasRealCoverUrl, matchesCoverImageStatus } from '../utils/imageUtils';
 import { sortBoxes } from '../utils/boxUtils';
 import { formatPublicationDate, getMonthIndex, getNormalizedComicDate, MONTH_NAMES } from '../utils/dateUtils';
 import { 
@@ -26,6 +27,7 @@ import {
   MIN_CATALOG_PUBLISH_YEAR 
 } from '../utils/catalogFilterUtils';
 import { CatalogSortModal } from './CatalogSortModal';
+import { EventOrderModal } from './EventOrderModal';
 import { FullArtShowcaseModal } from './FullArtShowcaseModal';
 import { VaultSpotlightBanner } from './VaultSpotlightBanner';
 import { LongboxFlipView } from './LongboxFlipView';
@@ -55,7 +57,10 @@ import {
   SlidersHorizontal,
   ArrowUp,
   ArrowDown,
-  RotateCcw
+  ArrowUpFromLine,
+  RotateCcw,
+  ImageOff,
+  Edit3
 } from 'lucide-react';
 import {
   DEFAULT_UI_STYLE_PREFS,
@@ -157,6 +162,10 @@ export interface CollectionCatalogProps {
   uiStylePrefs?: UiStylePreferences;
   publisherProfiles?: PublisherProfile[];
   onViewPublisherShowcase?: (publisherName: string) => void;
+  eventProfiles?: EventProfile[];
+  isAdmin?: boolean;
+  onEventsChanged?: (next: EventProfile[]) => void;
+  onPullComics?: (comicIds: string[]) => void;
 }
 
 interface CatalogMetadataCache {
@@ -226,6 +235,10 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   uiStylePrefs = DEFAULT_UI_STYLE_PREFS,
   publisherProfiles = [],
   onViewPublisherShowcase,
+  eventProfiles = [],
+  isAdmin = false,
+  onEventsChanged,
+  onPullComics,
 }) => {
   const MAX_PUBLISH_YEAR = MAX_CATALOG_PUBLISH_YEAR;
   const [internalFilters, setInternalFilters] = useState<CatalogFilters>(DEFAULT_CATALOG_FILTERS);
@@ -304,9 +317,32 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   const setEndDate = (val: string) => updateFilter('endDate', val);
   const yearRange = activeFilters.yearRange;
   const setYearRange = (val: [number, number]) => updateFilter('yearRange', val);
-  const onlyFullArt = activeFilters.onlyFullArt;
-  const setOnlyFullArt = (val: boolean) => updateFilter('onlyFullArt', val);
+  const coverImageStatus: CoverImageStatusFilter = activeFilters.coverImageStatus || (activeFilters.onlyFullArt ? 'full' : 'all');
+  const setCoverImageStatus = (val: CoverImageStatusFilter) => {
+    if (onUpdateFilters) {
+      onUpdateFilters((prev) => ({
+        ...prev,
+        coverImageStatus: val,
+        onlyFullArt: val === 'full',
+      }));
+    } else {
+      setInternalFilters((prev) => ({
+        ...prev,
+        coverImageStatus: val,
+        onlyFullArt: val === 'full',
+      }));
+    }
+  };
   const [fullArtComic, setFullArtComic] = useState<ComicBook | null>(null);
+  const [isEventEditorOpen, setIsEventEditorOpen] = useState<boolean>(false);
+  const eventOrderLookup = useMemo(() => buildEventOrderLookup(eventProfiles), [eventProfiles]);
+  const eventOrderVersion = useMemo(
+    () =>
+      eventProfiles
+        .map((e) => `${e.slug}:${(e.issueOrder || []).length}:${e.updatedAt || ''}`)
+        .join(','),
+    [eventProfiles]
+  );
   const [multiSortOptions, setMultiSortOptions] = useState<MultiSortOptions>(() => {
     try {
       const saved = localStorage.getItem('comic_vault_catalog_sort_v1');
@@ -478,7 +514,8 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     wishlistScope: selectedWishlistScope,
     format: selectedFormat,
     event: selectedEvent,
-    art: onlyFullArt,
+    art: coverImageStatus,
+    evOrder: eventOrderVersion,
     start: startDate,
     end: endDate,
     yMin: yearRange[0],
@@ -497,7 +534,8 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     selectedWishlistScope,
     selectedFormat,
     selectedEvent,
-    onlyFullArt,
+    coverImageStatus,
+    eventOrderVersion,
     startDate,
     endDate,
     yearRange,
@@ -561,7 +599,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
       if (selectedStatus !== 'all' && c.readingStatus !== selectedStatus) return false;
       if (selectedFormat !== 'all' && c.format !== selectedFormat) return false;
       if (selectedEvent !== 'all' && c.event !== selectedEvent) return false;
-      if (onlyFullArt && !c.coverImageFull) return false;
+      if (!matchesCoverImageStatus(c, coverImageStatus)) return false;
       // Publication date range filter (if set)
       if (startDate || endDate) {
         const pubIso = getNormalizedComicDate(c).isoDate;
@@ -576,7 +614,12 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
       if (c.publicationYear < yearRange[0] || c.publicationYear > yearRange[1]) return false;
 
       return true;
-    }).sort((a, b) => compareComicsMultiSort(a, b, multiSortOptions));
+    }).sort((a, b) =>
+      compareComicsMultiSort(a, b, {
+        ...multiSortOptions,
+        eventOrderLookup,
+      })
+    );
 
     catalogFilteredCache = {
       comicsRef: comics,
@@ -601,7 +644,8 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     selectedStatus,
     selectedFormat,
     selectedEvent,
-    onlyFullArt,
+    coverImageStatus,
+    eventOrderLookup,
     startDate,
     endDate,
     yearRange,
@@ -695,7 +739,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     selectedWishlistScope !== 'exclude' ||
     selectedFormat !== 'all' ||
     selectedEvent !== 'all' ||
-    onlyFullArt ||
+    coverImageStatus !== 'all' ||
     startDate !== '' ||
     endDate !== '' ||
     yearRange[0] !== MIN_CATALOG_PUBLISH_YEAR ||
@@ -712,6 +756,19 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   if (selectedWishlistScope !== 'exclude') activeFilterChips.push({ key: 'wishlist', label: selectedWishlistScope === 'only' ? 'Wishlist Only' : 'Include Wishlist', onClear: () => setSelectedWishlistScope('exclude') });
   if (selectedFormat !== 'all') activeFilterChips.push({ key: 'format', label: `Format: ${selectedFormat}`, onClear: () => setSelectedFormat('all') });
   if (selectedEvent !== 'all') activeFilterChips.push({ key: 'event', label: `Event: ${selectedEvent}`, onClear: () => setSelectedEvent('all') });
+  if (coverImageStatus !== 'all') {
+    const coverLabel =
+      coverImageStatus === 'none'
+        ? 'No Image'
+        : coverImageStatus === 'front'
+        ? 'Front Cover'
+        : 'Full / Wraparound';
+    activeFilterChips.push({
+      key: 'coverStatus',
+      label: `Cover: ${coverLabel}`,
+      onClear: () => setCoverImageStatus('all'),
+    });
+  }
   if (startDate || endDate) activeFilterChips.push({ key: 'date', label: `Date: ${startDate || '...'} → ${endDate || '...'}`, onClear: () => { setStartDate(''); setEndDate(''); } });
   const activeDrawerFilterCount = activeFilterChips.length;
 
@@ -755,102 +812,6 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Publisher Spotlight Banner when filtering by a specific publisher */}
-      {!isLoading && selectedPublisher !== 'all' && selectedPublisherStats && (
-        <div
-          data-testid="catalog-publisher-banner"
-          className="relative overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5"
-          style={{
-            borderLeftWidth: '4px',
-            borderLeftColor: matchedPublisherProfile?.accentColor || '#6366F1',
-          }}
-        >
-          {bannerLogoSrc && (
-            <img
-              src={bannerLogoSrc}
-              alt=""
-              aria-hidden="true"
-              onError={(e) => {
-                if (!bannerLogoTriedFallback && localPublisherLogoFallback && bannerLogoSrc !== localPublisherLogoFallback) {
-                  setBannerLogoTriedFallback(true);
-                  setBannerLogoSrc(localPublisherLogoFallback);
-                } else {
-                  e.currentTarget.style.display = 'none';
-                }
-              }}
-              className="pointer-events-none select-none absolute -right-4 top-1/2 -translate-y-1/2 w-56 sm:w-72 max-h-40 object-contain opacity-[0.06] dark:opacity-[0.08]"
-            />
-          )}
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              {bannerLogoSrc ? (
-                <div className="w-24 h-14 sm:w-28 sm:h-16 bg-white/95 rounded-xl p-2 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 flex items-center justify-center shrink-0">
-                  <img
-                    src={bannerLogoSrc}
-                    alt={`${matchedPublisherProfile?.name || selectedPublisher} logo`}
-                    loading="lazy"
-                    decoding="async"
-                    onError={() => {
-                      if (!bannerLogoTriedFallback && localPublisherLogoFallback && bannerLogoSrc !== localPublisherLogoFallback) {
-                        setBannerLogoTriedFallback(true);
-                        setBannerLogoSrc(localPublisherLogoFallback);
-                      } else {
-                        setBannerLogoSrc(null);
-                      }
-                    }}
-                    className="max-w-full max-h-full object-contain"
-                  />
-                </div>
-              ) : (
-                <div
-                  className="w-16 h-14 rounded-xl text-white font-black text-lg flex items-center justify-center shrink-0 shadow-sm"
-                  style={{ backgroundColor: matchedPublisherProfile?.accentColor || '#6366F1' }}
-                >
-                  {(selectedPublisher || '?').slice(0, 2).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate">
-                    {matchedPublisherProfile?.name || selectedPublisher}
-                  </h3>
-                  {matchedPublisherProfile?.foundedYear && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      Est. {matchedPublisherProfile.foundedYear}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    {selectedPublisherStats.owned} Owned • {selectedPublisherStats.readPct}% Read • {selectedPublisherStats.seriesCount} Series
-                  </span>
-                </div>
-                {matchedPublisherProfile?.blurb ? (
-                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 max-w-3xl">
-                    {matchedPublisherProfile.blurb}
-                  </p>
-                ) : (
-                  <p className="text-xs italic text-slate-400 dark:text-slate-500">
-                    No publisher blurb authored yet. Maintain logos &amp; blurbs in the Admin Portal.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {onViewPublisherShowcase && (
-              <button
-                type="button"
-                data-testid="catalog-publisher-showcase-btn"
-                onClick={() => onViewPublisherShowcase(selectedPublisher)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-all hover:opacity-95 active:scale-95 cursor-pointer shrink-0 self-start sm:self-center"
-                style={{ backgroundColor: matchedPublisherProfile?.accentColor || '#6366F1' }}
-              >
-                <span>Publisher Showcase</span>
-                <span aria-hidden="true">→</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Vault Spotlight Hero Banner (Collapsible, defaults to expanded) */}
       {!isLoading && !searchQuery.trim() && selectedSeries === 'all' && selectedPublisher === 'all' && (
         <VaultSpotlightBanner
@@ -864,7 +825,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
             } else if (filterType === 'unread') {
               setSelectedStatus(selectedStatus === 'Unread' ? 'all' : 'Unread');
             } else if (filterType === 'fullArt') {
-              setOnlyFullArt(!onlyFullArt);
+              setCoverImageStatus(coverImageStatus === 'full' ? 'all' : 'full');
             }
           }}
         />
@@ -907,6 +868,34 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
                 <ChevronDown className="w-3.5 h-3.5 opacity-75" />
               )}
             </button>
+
+            {onPullComics && (() => {
+              const pullable = filteredComics.filter(
+                (c) => c.readingStatus !== 'Wishlist' && (c.currentBoxId ?? 0) > 0
+              );
+              if (pullable.length === 0) return null;
+              return (
+                <button
+                  type="button"
+                  data-testid="catalog-pull-filtered-btn"
+                  onClick={() => {
+                    const skipped = filteredComics.length - pullable.length;
+                    const msg =
+                      skipped > 0
+                        ? `Pull ${pullable.length} comic${pullable.length === 1 ? '' : 's'} from physical boxes into Box #0 staging? (${skipped} already in Box #0 or Wishlist will be skipped.)`
+                        : `Pull ${pullable.length} comic${pullable.length === 1 ? '' : 's'} from physical boxes into Box #0 staging?`;
+                    if (window.confirm(msg)) {
+                      onPullComics(pullable.map((c) => c.id));
+                    }
+                  }}
+                  title="Pull all currently filtered owned comics in Box #1+ into Box #0 staging (keeping their origin as Proposed Box)"
+                  className="flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 transition-colors cursor-pointer"
+                >
+                  <ArrowUpFromLine className="w-3.5 h-3.5" />
+                  <span>Pull Filtered ({pullable.length})</span>
+                </button>
+              );
+            })()}
 
             {hasActiveFilters && (
               <button
@@ -1007,19 +996,36 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
             >
               <span>In-Progress (&lt;75%) ({seriesRunCounts.inProgress})</span>
             </button>
-            {comics.some((c) => !!c.coverImageFull) && (
+            {comics.some((c) => matchesCoverImageStatus(c, 'none')) && (
               <button
                 type="button"
-                onClick={() => setOnlyFullArt(!onlyFullArt)}
+                onClick={() => setCoverImageStatus(coverImageStatus === 'none' ? 'all' : 'none')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  onlyFullArt
+                  coverImageStatus === 'none'
+                    ? 'bg-rose-600 text-white shadow-xs ring-2 ring-rose-300'
+                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-300/80 dark:border-rose-700/60 hover:bg-rose-100'
+                }`}
+                title="Show comics missing cover images"
+              >
+                <ImageOff className="w-3.5 h-3.5" />
+                <span>
+                  No Image ({comics.filter((c) => matchesCoverImageStatus(c, 'none')).length})
+                </span>
+              </button>
+            )}
+            {comics.some((c) => hasRealCoverUrl(c.coverImageFull)) && (
+              <button
+                type="button"
+                onClick={() => setCoverImageStatus(coverImageStatus === 'full' ? 'all' : 'full')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  coverImageStatus === 'full'
                     ? 'bg-purple-600 text-white shadow-xs ring-2 ring-purple-300'
                     : 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border border-purple-300/80 dark:border-purple-700/60 hover:bg-purple-100'
                 }`}
                 title="Show comics with full wraparound / front+back cover art"
               >
                 <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                <span>Full Art ({comics.filter((c) => !!c.coverImageFull).length})</span>
+                <span>Full Art ({comics.filter((c) => hasRealCoverUrl(c.coverImageFull)).length})</span>
               </button>
             )}
           </div>
@@ -1140,6 +1146,22 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
               {events.map(ev => (
                 <option key={ev} value={ev}>{ev}</option>
               ))}
+            </select>
+          </div>
+
+          {/* Cover Image Status */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Cover Image Status</label>
+            <select
+              data-testid="catalog-cover-status-filter"
+              value={coverImageStatus}
+              onChange={(e) => setCoverImageStatus(e.target.value as CoverImageStatusFilter)}
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-400"
+            >
+              <option value="all">All Cover States</option>
+              <option value="none">No Image ({comics.filter((c) => matchesCoverImageStatus(c, 'none')).length})</option>
+              <option value="front">Front Cover ({comics.filter((c) => matchesCoverImageStatus(c, 'front')).length})</option>
+              <option value="full">Full / Wraparound ({comics.filter((c) => matchesCoverImageStatus(c, 'full')).length})</option>
             </select>
           </div>
 
@@ -1393,6 +1415,231 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Publisher Spotlight Banner when filtering by a specific publisher */}
+      {!isLoading && selectedPublisher !== 'all' && selectedPublisherStats && (
+        <div
+          data-testid="catalog-publisher-banner"
+          className="relative overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5"
+          style={{
+            borderLeftWidth: '4px',
+            borderLeftColor: matchedPublisherProfile?.accentColor || '#6366F1',
+          }}
+        >
+          {bannerLogoSrc && (
+            <img
+              src={bannerLogoSrc}
+              alt=""
+              aria-hidden="true"
+              onError={(e) => {
+                if (!bannerLogoTriedFallback && localPublisherLogoFallback && bannerLogoSrc !== localPublisherLogoFallback) {
+                  setBannerLogoTriedFallback(true);
+                  setBannerLogoSrc(localPublisherLogoFallback);
+                } else {
+                  e.currentTarget.style.display = 'none';
+                }
+              }}
+              className="pointer-events-none select-none absolute -right-4 top-1/2 -translate-y-1/2 w-56 sm:w-72 max-h-40 object-contain opacity-[0.06] dark:opacity-[0.08]"
+            />
+          )}
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              {bannerLogoSrc ? (
+                <div className="w-24 h-14 sm:w-28 sm:h-16 bg-white/95 rounded-xl p-2 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 flex items-center justify-center shrink-0">
+                  <img
+                    src={bannerLogoSrc}
+                    alt={`${matchedPublisherProfile?.name || selectedPublisher} logo`}
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => {
+                      if (!bannerLogoTriedFallback && localPublisherLogoFallback && bannerLogoSrc !== localPublisherLogoFallback) {
+                        setBannerLogoTriedFallback(true);
+                        setBannerLogoSrc(localPublisherLogoFallback);
+                      } else {
+                        setBannerLogoSrc(null);
+                      }
+                    }}
+                    className="max-w-full max-h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div
+                  className="w-16 h-14 rounded-xl text-white font-black text-lg flex items-center justify-center shrink-0 shadow-sm"
+                  style={{ backgroundColor: matchedPublisherProfile?.accentColor || '#6366F1' }}
+                >
+                  {(selectedPublisher || '?').slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate">
+                    {matchedPublisherProfile?.name || selectedPublisher}
+                  </h3>
+                  {matchedPublisherProfile?.foundedYear && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      Est. {matchedPublisherProfile.foundedYear}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {selectedPublisherStats.owned} Owned • {selectedPublisherStats.readPct}% Read • {selectedPublisherStats.seriesCount} Series
+                  </span>
+                </div>
+                {matchedPublisherProfile?.blurb ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 max-w-3xl">
+                    {matchedPublisherProfile.blurb}
+                  </p>
+                ) : (
+                  <p className="text-xs italic text-slate-400 dark:text-slate-500">
+                    No publisher blurb authored yet. Maintain logos &amp; blurbs in the Admin Portal.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {onViewPublisherShowcase && (
+              <button
+                type="button"
+                data-testid="catalog-publisher-showcase-btn"
+                onClick={() => onViewPublisherShowcase(selectedPublisher)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-all hover:opacity-95 active:scale-95 cursor-pointer shrink-0 self-start sm:self-center"
+                style={{ backgroundColor: matchedPublisherProfile?.accentColor || '#6366F1' }}
+              >
+                <span>Publisher Showcase</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Crossover Event Banner when an event is selected */}
+      {selectedEvent !== 'all' && (() => {
+        const matchedEvent = findEventProfile(selectedEvent, eventProfiles);
+        const accent = matchedEvent?.accentColor || '#9333EA';
+        const hasCanonicalOrder = Boolean(matchedEvent && Array.isArray(matchedEvent.issueOrder) && matchedEvent.issueOrder.length > 0);
+        const eventComics = comics.filter((c) => c.event === selectedEvent);
+        const ownedEventCount = eventComics.filter((c) => c.readingStatus !== 'Wishlist').length;
+        const wishlistEventCount = eventComics.length - ownedEventCount;
+        const totalEventCount = Math.max(
+          eventComics.length,
+          hasCanonicalOrder ? matchedEvent!.issueOrder.length : 0
+        );
+        const eventPct = totalEventCount > 0 ? Math.min(100, Math.round((ownedEventCount / totalEventCount) * 100)) : 0;
+        const remainingEventCount = Math.max(0, totalEventCount - ownedEventCount);
+        const isEventComplete = totalEventCount > 0 && ownedEventCount >= totalEventCount;
+        const yearSpan =
+          matchedEvent?.startYear && matchedEvent?.endYear && matchedEvent.startYear !== matchedEvent.endYear
+            ? `${matchedEvent.startYear}–${matchedEvent.endYear}`
+            : matchedEvent?.startYear
+            ? `${matchedEvent.startYear}`
+            : null;
+
+        return (
+          <div
+            data-testid="catalog-event-banner"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+            style={{ borderLeft: `5px solid ${accent}` }}
+          >
+            <div className="space-y-1.5 min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                  Crossover Event
+                </span>
+                {isEventComplete ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-xs">
+                    <Trophy className="w-3 h-3 text-amber-500" />
+                    Event Complete (100%)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    Incomplete ({eventPct}%)
+                  </span>
+                )}
+                {yearSpan && (
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {yearSpan}
+                  </span>
+                )}
+                {matchedEvent?.publisher && (
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    • {matchedEvent.publisher}
+                  </span>
+                )}
+                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                  hasCanonicalOrder
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}>
+                  {hasCanonicalOrder
+                    ? `Canonical Order (${matchedEvent!.issueOrder.length} issues)`
+                    : 'Sorted by Release Date'}
+                </span>
+              </div>
+
+              <h3 className="text-xl font-black text-slate-900 dark:text-white truncate">
+                {matchedEvent?.name || selectedEvent}
+              </h3>
+
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                You own <strong className="text-purple-700 dark:text-purple-400">{ownedEventCount}</strong> of{' '}
+                <strong>{totalEventCount}</strong> {totalEventCount === 1 ? 'issue' : 'issues'} (<strong>{eventPct}%</strong>)
+                {wishlistEventCount > 0 && <> • <strong>{wishlistEventCount}</strong> on wishlist</>}
+                {remainingEventCount > 0 ? (
+                  <> • <span className="font-semibold text-amber-600 dark:text-amber-400">{remainingEventCount} {remainingEventCount === 1 ? 'issue' : 'issues'} needed</span></>
+                ) : (
+                  <> • <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Event complete!</span></>
+                )}
+              </p>
+
+              {matchedEvent?.blurb ? (
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
+                  {matchedEvent.blurb}
+                </p>
+              ) : (
+                <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                  {isAdmin
+                    ? 'No event blurb or canonical reading order set yet. Click "Edit Event & Reading Order" to curate it for all users.'
+                    : 'Default reading order sorted chronologically by release date.'}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col items-stretch sm:items-end gap-2.5 shrink-0 md:w-64">
+              <div className="w-full bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-1.5">
+                <div className="flex justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  <span>Event Progress</span>
+                  <span className={isEventComplete ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-purple-600 dark:text-purple-400 font-black'}>
+                    {ownedEventCount} / {totalEventCount}
+                  </span>
+                </div>
+                <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2.5 overflow-hidden">
+                  <div
+                    className={`h-2.5 rounded-full transition-all duration-500 ${
+                      isEventComplete
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500'
+                        : 'bg-gradient-to-r from-purple-500 to-indigo-500'
+                    }`}
+                    style={{ width: `${eventPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  data-testid="edit-event-order-btn"
+                  onClick={() => setIsEventEditorOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold text-white shadow-sm hover:opacity-95 active:scale-95 transition-all cursor-pointer"
+                  style={{ backgroundColor: accent }}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Event & Reading Order</span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Series Run Tracker Banner when a series is selected */}
       {selectedSeries !== 'all' && (() => {
@@ -2294,6 +2541,25 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
           comic={fullArtComic}
           allComics={comics}
           onSelectComic={(c) => setFullArtComic(c)}
+        />
+      )}
+
+      {/* Admin Canonical Event Order & Blurb Editor */}
+      {isEventEditorOpen && selectedEvent !== 'all' && (
+        <EventOrderModal
+          isOpen={isEventEditorOpen}
+          onClose={() => setIsEventEditorOpen(false)}
+          eventName={selectedEvent}
+          eventComics={comics.filter((c) => c.event === selectedEvent)}
+          existingProfile={findEventProfile(selectedEvent, eventProfiles)}
+          onSaved={(saved) => {
+            if (onEventsChanged) {
+              const next = eventProfiles.filter((p) => p.slug !== saved.slug);
+              next.push(saved);
+              next.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+              onEventsChanged(next);
+            }
+          }}
         />
       )}
     </div>

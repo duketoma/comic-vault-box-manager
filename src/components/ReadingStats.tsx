@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { ComicBook, PublisherProfile, SeriesIssueTotal, StorageBox } from '../types';
+import { ComicBook, EventProfile, PublisherProfile, SeriesIssueTotal, StorageBox } from '../types';
 import { PublisherShowcase } from './PublisherShowcase';
+import { EventOrderModal } from './EventOrderModal';
 import { findPublisherProfile, slugifyPublisher } from '../utils/publisherUtils';
+import { buildEventOrderLookup, findEventProfile, getComicCanonicalOrderKey, slugifyEvent } from '../utils/eventUtils';
 import { sortBoxes } from '../utils/boxUtils';
 import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import { 
@@ -53,7 +55,8 @@ import {
   Check,
   ExternalLink,
   ArrowUpDown,
-  Building2
+  Building2,
+  Edit3
 } from 'lucide-react';
 import { 
   isAnnualComic,
@@ -78,6 +81,9 @@ interface ReadingStatsProps {
   onClearInitialSelectedPublisher?: () => void;
   onViewPublisherInCatalog?: (publisherName: string, creatorName?: string) => void;
   onOpenAdminPublishers?: (publisherName?: string) => void;
+  eventProfiles?: EventProfile[];
+  isAdmin?: boolean;
+  onEventsChanged?: (next: EventProfile[]) => void;
 }
 
 const COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16'];
@@ -170,7 +176,44 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
   onClearInitialSelectedPublisher,
   onViewPublisherInCatalog,
   onOpenAdminPublishers,
+  eventProfiles = [],
+  isAdmin = false,
+  onEventsChanged,
 }) => {
+  const [isEventEditorOpen, setIsEventEditorOpen] = useState(false);
+  const eventOrderLookup = useMemo(() => buildEventOrderLookup(eventProfiles), [eventProfiles]);
+
+  const sortEventComics = useCallback(
+    (list: ComicBook[], eventName: string): ComicBook[] => {
+      const slug = slugifyEvent(eventName);
+      const orderMap = eventOrderLookup.get(slug);
+      const indexed = list.map(preIndexComic);
+      indexed.sort((a, b) => {
+        if (orderMap && orderMap.size > 0) {
+          const kA = getComicCanonicalOrderKey(a.comic);
+          const kB = getComicCanonicalOrderKey(b.comic);
+          const rA = orderMap.has(kA)
+            ? orderMap.get(kA)!
+            : a.comic.id && orderMap.has(a.comic.id)
+            ? orderMap.get(a.comic.id)!
+            : undefined;
+          const rB = orderMap.has(kB)
+            ? orderMap.get(kB)!
+            : b.comic.id && orderMap.has(b.comic.id)
+            ? orderMap.get(b.comic.id)!
+            : undefined;
+          if (rA !== undefined && rB !== undefined && rA !== rB) {
+            return rA - rB;
+          }
+          if (rA !== undefined && rB === undefined) return -1;
+          if (rA === undefined && rB !== undefined) return 1;
+        }
+        return compareIndexedComics(a, b);
+      });
+      return indexed.map((item) => item.comic);
+    },
+    [eventOrderLookup]
+  );
   // Navigation & Sub-Tab State
   const [activeStatsTab, setActiveStatsTab] = useState<'events' | 'series' | 'creators' | 'characters' | 'publishers' | 'achievements' | 'general'>(initialSubTab);
 
@@ -376,17 +419,15 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
     return comics.filter((c) => Boolean(c.event && c.event.trim()));
   }, [comics]);
 
-  // Selected Event Filtered Comics (chronologically sorted when viewing a single event)
+  // Selected Event Filtered Comics (canonical event order, falling back to chronological release date)
   const filteredEventComics = useMemo(() => {
     if (selectedEvent === 'all') {
       return allEventComics;
     }
     const targetEvent = selectedEvent.trim().toLowerCase();
     const matching = comics.filter((c) => c.event && c.event.trim().toLowerCase() === targetEvent);
-    const indexed = matching.map(preIndexComic);
-    indexed.sort(compareIndexedComics);
-    return indexed.map((item) => item.comic);
-  }, [comics, selectedEvent, allEventComics]);
+    return sortEventComics(matching, selectedEvent);
+  }, [comics, selectedEvent, allEventComics, sortEventComics]);
 
   // Grouped Event Summaries for "All Crossover Events" View
   // Computes group counts in a single fast pass without sorting every comic in every event upfront
@@ -455,12 +496,10 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
     expandedEventNames.forEach((evtName) => {
       const group = groupedEvents.find((g) => g.eventName === evtName);
       if (!group) return;
-      const indexed = group.comics.map(preIndexComic);
-      indexed.sort(compareIndexedComics);
-      cache.set(evtName, indexed.map((item) => item.comic));
+      cache.set(evtName, sortEventComics(group.comics, evtName));
     });
     return cache;
-  }, [expandedEventNames, groupedEvents]);
+  }, [expandedEventNames, groupedEvents, sortEventComics]);
 
   // Toggle issues visibility for an event in "All Events" view
   const toggleEventIssues = useCallback((eventName: string) => {
@@ -1701,6 +1740,133 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
             </div>
 
           </div>
+
+          {/* Crossover Event Blurb & Completion Banner (only when filtered to a specific event) */}
+          {selectedEvent !== 'all' && (() => {
+            const matchedEvent = findEventProfile(selectedEvent, eventProfiles);
+            const accent = matchedEvent?.accentColor || '#9333EA';
+            const hasCanonicalOrder = Boolean(matchedEvent && Array.isArray(matchedEvent.issueOrder) && matchedEvent.issueOrder.length > 0);
+            const ownedEventCount = filteredEventComics.filter((c) => c.readingStatus !== 'Wishlist').length;
+            const wishlistEventCount = filteredEventComics.length - ownedEventCount;
+            const totalEventCount = Math.max(
+              filteredEventComics.length,
+              hasCanonicalOrder ? matchedEvent!.issueOrder.length : 0
+            );
+            const eventPct = totalEventCount > 0 ? Math.min(100, Math.round((ownedEventCount / totalEventCount) * 100)) : 0;
+            const remainingEventCount = Math.max(0, totalEventCount - ownedEventCount);
+            const isEventComplete = totalEventCount > 0 && ownedEventCount >= totalEventCount;
+            const yearSpan =
+              matchedEvent?.startYear && matchedEvent?.endYear && matchedEvent.startYear !== matchedEvent.endYear
+                ? `${matchedEvent.startYear}–${matchedEvent.endYear}`
+                : matchedEvent?.startYear
+                ? `${matchedEvent.startYear}`
+                : null;
+
+            return (
+              <div
+                data-testid="stats-event-banner"
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                style={{ borderLeft: `5px solid ${accent}` }}
+              >
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                      Crossover Event
+                    </span>
+                    {isEventComplete ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-xs">
+                        <Trophy className="w-3 h-3 text-amber-500" />
+                        Event Complete (100%)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        Incomplete ({eventPct}%)
+                      </span>
+                    )}
+                    {yearSpan && (
+                      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {yearSpan}
+                      </span>
+                    )}
+                    {matchedEvent?.publisher && (
+                      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        • {matchedEvent.publisher}
+                      </span>
+                    )}
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                      hasCanonicalOrder
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}>
+                      {hasCanonicalOrder
+                        ? `Canonical Order (${matchedEvent!.issueOrder.length} issues)`
+                        : 'Sorted by Release Date'}
+                    </span>
+                  </div>
+
+                  <h3 className="text-xl font-black text-slate-900 dark:text-white truncate">
+                    {matchedEvent?.name || selectedEvent}
+                  </h3>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    You own <strong className="text-purple-700 dark:text-purple-400">{ownedEventCount}</strong> of{' '}
+                    <strong>{totalEventCount}</strong> {totalEventCount === 1 ? 'issue' : 'issues'} (<strong>{eventPct}%</strong>)
+                    {wishlistEventCount > 0 && <> • <strong>{wishlistEventCount}</strong> on wishlist</>}
+                    {remainingEventCount > 0 ? (
+                      <> • <span className="font-semibold text-amber-600 dark:text-amber-400">{remainingEventCount} {remainingEventCount === 1 ? 'issue' : 'issues'} needed</span></>
+                    ) : (
+                      <> • <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Event complete!</span></>
+                    )}
+                  </p>
+
+                  {matchedEvent?.blurb ? (
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
+                      {matchedEvent.blurb}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                      {isAdmin
+                        ? 'No event blurb or canonical reading order set yet. Click "Edit Event & Reading Order" to curate it for all users.'
+                        : 'Default reading order sorted chronologically by release date.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-col items-stretch sm:items-end gap-2.5 shrink-0 md:w-64">
+                  <div className="w-full bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-1.5">
+                    <div className="flex justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      <span>Event Progress</span>
+                      <span className={isEventComplete ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-purple-600 dark:text-purple-400 font-black'}>
+                        {ownedEventCount} / {totalEventCount}
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2.5 overflow-hidden">
+                      <div
+                        className={`h-2.5 rounded-full transition-all duration-500 ${
+                          isEventComplete
+                            ? 'bg-gradient-to-r from-amber-400 to-amber-500'
+                            : 'bg-gradient-to-r from-purple-500 to-indigo-500'
+                        }`}
+                        style={{ width: `${eventPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEventEditorOpen(true)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold text-white shadow-sm hover:opacity-95 active:scale-95 transition-all cursor-pointer"
+                      style={{ backgroundColor: accent }}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit Event & Reading Order</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Filtered Event Comics Catalog List View */}
           {selectedEvent === 'all' ? (
@@ -4011,6 +4177,25 @@ export const ReadingStats: React.FC<ReadingStatsProps> = ({
           onViewPublisherInCatalog={onViewPublisherInCatalog}
           onViewSeriesInCatalog={onViewSeriesInCatalog}
           onOpenAdminPublishers={onOpenAdminPublishers}
+        />
+      )}
+
+      {/* Admin Canonical Event Order & Blurb Editor */}
+      {isEventEditorOpen && selectedEvent !== 'all' && (
+        <EventOrderModal
+          isOpen={isEventEditorOpen}
+          onClose={() => setIsEventEditorOpen(false)}
+          eventName={selectedEvent}
+          eventComics={filteredEventComics}
+          existingProfile={findEventProfile(selectedEvent, eventProfiles)}
+          onSaved={(saved) => {
+            if (onEventsChanged) {
+              const next = eventProfiles.filter((p) => p.slug !== saved.slug);
+              next.push(saved);
+              next.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+              onEventsChanged(next);
+            }
+          }}
         />
       )}
 

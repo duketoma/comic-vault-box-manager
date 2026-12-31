@@ -3,9 +3,14 @@ import {
   clampBoxCapacity,
   normalizeBoxType,
   getStorageBoxPreset,
+  isStagedForBoxing,
+  needsBoxingAction,
+  pullComicToStaging,
+  computeBoxInsertionHints,
 } from '../../src/utils/boxUtils';
+import { sortComicsByBoxOrder } from '../../src/utils/comicSortUtils';
 import { calculateBoxInnerDimensions, createBoxStack } from '../../src/utils/three-geometry';
-import { MIN_BOX_CAPACITY, MAX_BOX_CAPACITY, StorageBox } from '../../src/types';
+import { MIN_BOX_CAPACITY, MAX_BOX_CAPACITY, StorageBox, ComicBook } from '../../src/types';
 
 async function runTests() {
   console.log('Running Storage Box Size & Type Unit Tests...\n');
@@ -52,6 +57,62 @@ async function runTests() {
   const emptyStack = createBoxStack(longBox, []);
   assert.equal(emptyStack.innerDimensions.depth, longDims.depth);
   console.log('✓ Test 3 Passed: 3D geometry dimensions scale smoothly for Short, Long, and Mega containers.');
+
+  // 4. Pull-to-Staging & Boxing Assistant insertion hints
+  const baseComic = (overrides: Partial<ComicBook>): ComicBook => ({
+    id: 'c1',
+    title: 'Alpha Flight',
+    seriesName: 'Alpha Flight',
+    issueNumber: '1',
+    publisher: 'Marvel Comics',
+    publicationYear: 1983,
+    genre: 'Superhero',
+    writer: 'John Byrne',
+    artist: 'John Byrne',
+    coverImage: 'https://example.com/a.webp',
+    format: 'Single Issue',
+    sizeThickness: 1.0,
+    currentBoxId: 2,
+    readingStatus: 'Unread',
+    readCount: 0,
+    condition: 'Near Mint',
+    tags: [],
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+    ...overrides,
+  });
+
+  const cInBox = baseComic({ id: 'c-1', issueNumber: '1', currentBoxId: 2 });
+  const cPulled = pullComicToStaging(baseComic({ id: 'c-2', issueNumber: '2', currentBoxId: 2 }), '2026-01-01T00:00:00.000Z');
+  assert.equal(cPulled.currentBoxId, 0, 'Pulled comic moves to Box 0');
+  assert.equal(cPulled.proposedBoxId, 2, 'Pulled comic keeps origin box as proposedBoxId');
+  assert.equal(isStagedForBoxing(cPulled), true, 'Pulled comic is recognized as staged for boxing');
+
+  // Pulling a comic that already has a DIFFERENT proposedBoxId preserves that destination
+  const cReassigned = baseComic({ id: 'c-reassign', currentBoxId: 1, proposedBoxId: 5 });
+  assert.equal(needsBoxingAction(cReassigned), true, 'Cross-box proposed move appears in Boxing Assistant');
+  const cReassignedPulled = pullComicToStaging(cReassigned, '2026-01-01T00:00:00.000Z');
+  assert.equal(cReassignedPulled.currentBoxId, 0, 'Pulled reassigned comic moves to Box 0');
+  assert.equal(cReassignedPulled.proposedBoxId, 5, 'Pulled reassigned comic preserves existing proposedBoxId 5');
+  assert.equal(needsBoxingAction(cReassignedPulled), true, 'Pulled reassigned comic still needs boxing to Box 5');
+
+  const cWishlist = baseComic({ id: 'c-w', readingStatus: 'Wishlist', currentBoxId: -1 });
+  assert.equal(pullComicToStaging(cWishlist).currentBoxId, -1, 'Wishlist comic is never pulled');
+  assert.equal(isStagedForBoxing(cWishlist), false, 'Wishlist comic is never staged for boxing');
+
+  const cBoxZero = baseComic({ id: 'c-0', currentBoxId: 0, proposedBoxId: 0 });
+  assert.equal(isStagedForBoxing(cBoxZero), false, 'Box 0 comic with no proposed box is not staged for boxing');
+
+  const cAfter = baseComic({ id: 'c-3', issueNumber: '3', currentBoxId: 2, sizeThickness: 2.0 });
+  const hints = computeBoxInsertionHints([cPulled], [cInBox, cAfter], sortComicsByBoxOrder);
+  const hint = hints.get('c-2');
+  assert.ok(hint, 'Insertion hint computed for pulled comic');
+  assert.equal(hint!.position, 2);
+  assert.equal(hint!.totalInBox, 3);
+  assert.equal(hint!.depthUnits, 1.0);
+  assert.equal(hint!.prevComic?.id, 'c-1');
+  assert.equal(hint!.nextComic?.id, 'c-3');
+  console.log('✓ Test 4 Passed: Pull-to-staging and Boxing Assistant insertion hints verified.');
 
   console.log('\nAll Storage Box Size & Type unit tests passed!');
 }

@@ -246,11 +246,15 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
       // Add to scene
       addBoxStackToScene(sceneContext, meshGroup);
 
-      // Position camera at optimal 3/4 elevated angle framing box on table & shelves behind
+      // Position camera at optimal elevated angle framing box (or scattered Box #0 comics) on table
       const cameraPos = calculateCameraPosition(boxStack);
+      const lookTarget =
+        box.id === 0
+          ? new THREE.Vector3(0, -boxStack.innerDimensions.height / 2, 0)
+          : new THREE.Vector3(0, 0.3, -1.0);
       sceneContext.camera.position.copy(cameraPos);
-      sceneContext.camera.lookAt(0, 0.3, -1.0);
-      sceneContext.controls.target.set(0, 0.3, -1.0);
+      sceneContext.camera.lookAt(lookTarget);
+      sceneContext.controls.target.copy(lookTarget);
       sceneContext.controls.update();
 
       setSelectedComicId(null);
@@ -508,17 +512,32 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
 
     if (preset === 'table') {
       const pos = calculateCameraPosition(boxStack);
-      animateCameraTo(sceneContext, pos, new THREE.Vector3(0, 0.3, -1.0));
+      const target =
+        box.id === 0
+          ? new THREE.Vector3(0, -innerDimensions.height / 2, 0)
+          : new THREE.Vector3(0, 0.3, -1.0);
+      animateCameraTo(sceneContext, pos, target);
     } else if (preset === 'dig') {
-      // Close-up elevated front view peering straight into the parted comic covers
+      // Close-up elevated view (overhead inspection for Box #0 scatter; front V-part for physical boxes)
       const selectedIdx = comics.findIndex((c) => c.id === selectedComicId);
       const mesh = selectedComicId ? comicMeshesRef.current.get(selectedComicId) : null;
-      const focusZ = mesh ? mesh.position.z : innerDimensions.depth * 0.25;
-      animateCameraTo(
-        sceneContext,
-        new THREE.Vector3(0.45, innerDimensions.height * 0.95, focusZ + 5.2),
-        new THREE.Vector3(0, 0.35, focusZ - 0.5)
-      );
+      if (box.id === 0) {
+        const focusX = mesh ? mesh.position.x : 0;
+        const focusY = mesh ? mesh.position.y : -innerDimensions.height / 2;
+        const focusZ = mesh ? mesh.position.z : 0;
+        animateCameraTo(
+          sceneContext,
+          new THREE.Vector3(focusX, focusY + 5.8, focusZ + 2.4),
+          new THREE.Vector3(focusX, focusY, focusZ)
+        );
+      } else {
+        const focusZ = mesh ? mesh.position.z : innerDimensions.depth * 0.25;
+        animateCameraTo(
+          sceneContext,
+          new THREE.Vector3(0.45, innerDimensions.height * 0.95, focusZ + 5.2),
+          new THREE.Vector3(0, 0.35, focusZ - 0.5)
+        );
+      }
       if (selectedIdx === -1 && comics.length > 0) {
         setSelectedComicId(comics[0].id);
         onSelectComic?.(comics[0]);

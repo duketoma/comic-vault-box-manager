@@ -138,3 +138,114 @@ export function sortBoxes(boxes: StorageBox[]): StorageBox[] {
   if (!Array.isArray(boxes)) return [];
   return [...boxes].sort(compareBoxes);
 }
+
+/**
+ * Returns true when an owned comic is currently in Box #0 (staging area)
+ * AND has a physical target/return box (proposedBoxId > 0).
+ * Covers both "pulled" comics and newly added comics awaiting boxing.
+ */
+export function isStagedForBoxing(comic: Partial<ComicBook> | null | undefined): boolean {
+  if (!comic) return false;
+  if (comic.readingStatus === 'Wishlist') return false;
+  const currentBox = Number(comic.currentBoxId ?? 0);
+  const proposedBox = comic.proposedBoxId !== undefined && comic.proposedBoxId !== null
+    ? Number(comic.proposedBoxId)
+    : 0;
+  return currentBox === 0 && Number.isFinite(proposedBox) && proposedBox > 0;
+}
+
+/**
+ * Returns true when an owned comic has a pending physical box placement
+ * (either staged in Box #0 awaiting boxing OR assigned a different target box > 0).
+ */
+export function needsBoxingAction(comic: Partial<ComicBook> | null | undefined): boolean {
+  if (!comic) return false;
+  if (comic.readingStatus === 'Wishlist') return false;
+  const currentBox = Number(comic.currentBoxId ?? 0);
+  const proposedBox = comic.proposedBoxId !== undefined && comic.proposedBoxId !== null
+    ? Number(comic.proposedBoxId)
+    : 0;
+  return Number.isFinite(proposedBox) && proposedBox > 0 && proposedBox !== currentBox;
+}
+
+/**
+ * Alias for isStagedForBoxing — used in UI when indicating a comic is pulled out of its box.
+ */
+export const isPulledComic = isStagedForBoxing;
+
+/**
+ * Moves an owned comic currently inside a physical box (> 0) into Box #0 staging.
+ * If the comic already has a different valid proposedBoxId (> 0), that destination
+ * is preserved; otherwise its origin box is recorded as proposedBoxId.
+ * Leaves Box #0 and Wishlist comics unchanged.
+ */
+export function pullComicToStaging(
+  comic: ComicBook,
+  nowIso: string = new Date().toISOString()
+): ComicBook {
+  if (!comic || comic.readingStatus === 'Wishlist') return comic;
+  const currentBox = Number(comic.currentBoxId ?? 0);
+  if (!Number.isFinite(currentBox) || currentBox <= 0) return comic;
+  const existingProposed =
+    comic.proposedBoxId !== undefined && comic.proposedBoxId !== null
+      ? Number(comic.proposedBoxId)
+      : 0;
+  const keepProposed =
+    Number.isFinite(existingProposed) && existingProposed > 0 && existingProposed !== currentBox;
+  return {
+    ...comic,
+    currentBoxId: 0,
+    proposedBoxId: keepProposed ? existingProposed : currentBox,
+    updatedAt: nowIso,
+  };
+}
+
+export interface BoxInsertionHint {
+  comicId: string;
+  position: number;     // 1-indexed position inside target box
+  totalInBox: number;   // total comics in target box once all staged items for it are placed
+  depthUnits: number;   // cumulative sizeThickness before this comic (0-based depth)
+  prevComic: ComicBook | null;
+  nextComic: ComicBook | null;
+}
+
+/**
+ * Computes exact insertion positions, thickness depth, and before/after neighbor
+ * comics for every staged comic destined for `targetBoxId`.
+ */
+export function computeBoxInsertionHints(
+  stagedForBox: ComicBook[],
+  existingInBox: ComicBook[],
+  sortFn: (comics: ComicBook[]) => ComicBook[]
+): Map<string, BoxInsertionHint> {
+  const hints = new Map<string, BoxInsertionHint>();
+  if (!Array.isArray(stagedForBox) || stagedForBox.length === 0) return hints;
+
+  const stagedIdSet = new Set(stagedForBox.map((c) => c.id));
+  const merged = sortFn([
+    ...existingInBox.filter((c) => !stagedIdSet.has(c.id)),
+    ...stagedForBox,
+  ]);
+
+  let cumulativeDepth = 0;
+  for (let i = 0; i < merged.length; i++) {
+    const comic = merged[i];
+    const thickness = Number(comic.sizeThickness ?? 1.0);
+    const safeThickness = Number.isFinite(thickness) && thickness >= 0 ? thickness : 1.0;
+
+    if (stagedIdSet.has(comic.id)) {
+      hints.set(comic.id, {
+        comicId: comic.id,
+        position: i + 1,
+        totalInBox: merged.length,
+        depthUnits: Math.round(cumulativeDepth * 10) / 10,
+        prevComic: i > 0 ? merged[i - 1] : null,
+        nextComic: i < merged.length - 1 ? merged[i + 1] : null,
+      });
+    }
+
+    cumulativeDepth += safeThickness;
+  }
+
+  return hints;
+}

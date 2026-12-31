@@ -119,6 +119,40 @@ export function getComicCoverUrl(coverUrlOrComic?: string | { coverImage?: strin
   return formatDriveImageUrl(rawUrl, fallback);
 }
 
+export type CoverImageStatusFilter = 'all' | 'none' | 'front' | 'full';
+
+/**
+ * Returns true when a cover URL string points to a real image (not empty or NoImage placeholder).
+ */
+export function hasRealCoverUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const clean = url.trim();
+  if (!clean) return false;
+  const lower = clean.toLowerCase();
+  return clean !== DEFAULT_COVER_IMAGE && !lower.includes('noimage');
+}
+
+/**
+ * Checks whether a comic matches the selected cover image status filter.
+ * - 'all': every comic
+ * - 'none': neither a real front cover nor a real full/wraparound cover
+ * - 'front': has a real front cover (including comics that also have wraparound art)
+ * - 'full': has a real full/wraparound cover
+ */
+export function matchesCoverImageStatus(
+  comic: Partial<ComicBook> | null | undefined,
+  status: CoverImageStatusFilter
+): boolean {
+  if (status === 'all') return true;
+  if (!comic) return status === 'none';
+  const hasFront = hasRealCoverUrl(comic.coverImage);
+  const hasFull = hasRealCoverUrl(comic.coverImageFull);
+  if (status === 'none') return !hasFront && !hasFull;
+  if (status === 'front') return hasFront;
+  if (status === 'full') return hasFull;
+  return true;
+}
+
 /**
  * Checks if a comic book already has a valid, non-placeholder cover image linked.
  * Explicitly makes an exception for NoImage.webp and placeholder images, treating them as unlinked.

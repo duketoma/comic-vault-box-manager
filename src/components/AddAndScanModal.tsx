@@ -438,7 +438,9 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
 
     const isWishlist = readingStatus === 'Wishlist';
     const finalCopies = isWishlist ? 0 : (Number(copiesOwned) > 0 ? Number(copiesOwned) : 1);
-    const finalBoxId = isWishlist ? -1 : Math.max(0, Number(currentBoxId) || 0);
+    const chosenProposedBoxId = isWishlist ? -1 : Math.max(0, Number(currentBoxId) || 0);
+    // Owned new comics are stored in Box #0 (Staging) with proposedBoxId set until committed in the Boxing Assistant.
+    const finalCurrentBoxId = isWishlist ? -1 : 0;
 
     const cleanTitle = title.trim();
     const cleanIssue = issueNumber.trim() || '1';
@@ -467,7 +469,8 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       coverImage: coverImage || 'NoImage.webp',
       format,
       sizeThickness: Number(sizeThickness) || 1.0,
-      currentBoxId: finalBoxId,
+      currentBoxId: finalCurrentBoxId,
+      proposedBoxId: chosenProposedBoxId,
       readingStatus,
       readCount: readingStatus === 'Read' ? 1 : 0,
       condition,
@@ -1057,7 +1060,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Target Storage Box</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Proposed Box Location</label>
                   <select
                     disabled={readingStatus === 'Wishlist'}
                     value={readingStatus === 'Wishlist' ? -1 : currentBoxId}
@@ -1074,6 +1077,11 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       </option>
                     ))}
                   </select>
+                  {readingStatus !== 'Wishlist' && Number(currentBoxId) > 0 && (
+                    <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-400 font-medium">
+                      Stored in Box #0 (Staging) until committed via the Boxing Assistant.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1401,9 +1409,13 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                         ? linkedMasterComic
                           ? 'Add Master Comic to Wishlist'
                           : 'Save Comic to Wishlist'
-                        : linkedMasterComic
-                          ? `Add Master Comic to Box #${Math.max(0, Number(currentBoxId) || 0)}`
-                          : `Save Comic to Box #${Math.max(0, Number(currentBoxId) || 0)}`}
+                        : Number(currentBoxId) > 0
+                          ? linkedMasterComic
+                            ? `Add to Staging (Proposed: Box #${Number(currentBoxId)})`
+                            : `Save to Staging (Proposed: Box #${Number(currentBoxId)})`
+                          : linkedMasterComic
+                            ? 'Add Master Comic to Box #0'
+                            : 'Save Comic to Box #0'}
                     </button>
                   </div>
                 )}

@@ -234,6 +234,25 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_publishers_name
     ON publishers (LOWER(name));
+
+  CREATE TABLE IF NOT EXISTS events (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    aliases JSONB NOT NULL DEFAULT '[]'::jsonb,
+    blurb TEXT NOT NULL DEFAULT '',
+    publisher TEXT,
+    start_year INTEGER,
+    end_year INTEGER,
+    accent_color TEXT DEFAULT '#9333EA',
+    issue_order JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_by_uid TEXT,
+    updated_by_name TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_events_name
+    ON events (LOWER(name));
 `;
 
 export function sqlStr(val: unknown, fallback = ''): string {

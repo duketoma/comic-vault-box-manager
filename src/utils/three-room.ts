@@ -323,55 +323,57 @@ export function buildVaultRoomEnvironment(options: {
   group.add(matMesh);
 
   // ============================================================================
-  // 2. REMOVABLE MATCHING CARDBOARD BOX LID ON TABLE
+  // 2. REMOVABLE MATCHING CARDBOARD BOX LID ON TABLE (skipped for Box #0 tabletop scatter)
   // ============================================================================
-  const lidWidth = boxInnerDimensions.width + boxWallThickness * 2 + 0.14;
-  const lidDepth = boxInnerDimensions.depth + boxWallThickness * 2 + 0.14;
-  const lidHeight = 0.55;
-  const lidTex = createCorrugatedCardboardTexture(activeBox.colorTag || '#3b82f6');
-  const lidMat = new THREE.MeshStandardMaterial({
-    map: lidTex,
-    roughness: 0.78,
-    metalness: 0.06,
-  });
+  if (activeBox.id !== 0) {
+    const lidWidth = boxInnerDimensions.width + boxWallThickness * 2 + 0.14;
+    const lidDepth = boxInnerDimensions.depth + boxWallThickness * 2 + 0.14;
+    const lidHeight = 0.55;
+    const lidTex = createCorrugatedCardboardTexture(activeBox.colorTag || '#3b82f6');
+    const lidMat = new THREE.MeshStandardMaterial({
+      map: lidTex,
+      roughness: 0.78,
+      metalness: 0.06,
+    });
 
-  const lidGroup = new THREE.Group();
-  const lidTopGeo = new THREE.BoxGeometry(lidWidth, 0.08, lidDepth);
-  const lidTop = new THREE.Mesh(lidTopGeo, lidMat);
-  lidTop.position.set(0, lidHeight - 0.04, 0);
-  lidTop.castShadow = true;
-  lidTop.receiveShadow = true;
-  lidGroup.add(lidTop);
+    const lidGroup = new THREE.Group();
+    const lidTopGeo = new THREE.BoxGeometry(lidWidth, 0.08, lidDepth);
+    const lidTop = new THREE.Mesh(lidTopGeo, lidMat);
+    lidTop.position.set(0, lidHeight - 0.04, 0);
+    lidTop.castShadow = true;
+    lidTop.receiveShadow = true;
+    lidGroup.add(lidTop);
 
-  // 4 lid skirt rims
-  const rimThick = 0.07;
-  const frontBackRimGeo = new THREE.BoxGeometry(lidWidth, lidHeight, rimThick);
-  const leftRightRimGeo = new THREE.BoxGeometry(rimThick, lidHeight, lidDepth);
+    // 4 lid skirt rims
+    const rimThick = 0.07;
+    const frontBackRimGeo = new THREE.BoxGeometry(lidWidth, lidHeight, rimThick);
+    const leftRightRimGeo = new THREE.BoxGeometry(rimThick, lidHeight, lidDepth);
 
-  const rimFront = new THREE.Mesh(frontBackRimGeo, lidMat);
-  rimFront.position.set(0, lidHeight / 2, lidDepth / 2 - rimThick / 2);
-  rimFront.castShadow = true;
-  lidGroup.add(rimFront);
+    const rimFront = new THREE.Mesh(frontBackRimGeo, lidMat);
+    rimFront.position.set(0, lidHeight / 2, lidDepth / 2 - rimThick / 2);
+    rimFront.castShadow = true;
+    lidGroup.add(rimFront);
 
-  const rimBack = new THREE.Mesh(frontBackRimGeo, lidMat);
-  rimBack.position.set(0, lidHeight / 2, -lidDepth / 2 + rimThick / 2);
-  rimBack.castShadow = true;
-  lidGroup.add(rimBack);
+    const rimBack = new THREE.Mesh(frontBackRimGeo, lidMat);
+    rimBack.position.set(0, lidHeight / 2, -lidDepth / 2 + rimThick / 2);
+    rimBack.castShadow = true;
+    lidGroup.add(rimBack);
 
-  const rimLeft = new THREE.Mesh(leftRightRimGeo, lidMat);
-  rimLeft.position.set(-lidWidth / 2 + rimThick / 2, lidHeight / 2, 0);
-  rimLeft.castShadow = true;
-  lidGroup.add(rimLeft);
+    const rimLeft = new THREE.Mesh(leftRightRimGeo, lidMat);
+    rimLeft.position.set(-lidWidth / 2 + rimThick / 2, lidHeight / 2, 0);
+    rimLeft.castShadow = true;
+    lidGroup.add(rimLeft);
 
-  const rimRight = new THREE.Mesh(leftRightRimGeo, lidMat);
-  rimRight.position.set(lidWidth / 2 - rimThick / 2, lidHeight / 2, 0);
-  rimRight.castShadow = true;
-  lidGroup.add(rimRight);
+    const rimRight = new THREE.Mesh(leftRightRimGeo, lidMat);
+    rimRight.position.set(lidWidth / 2 - rimThick / 2, lidHeight / 2, 0);
+    rimRight.castShadow = true;
+    lidGroup.add(rimRight);
 
-  lidGroup.position.set(boxInnerDimensions.width / 2 + lidWidth / 2 + 1.45, tableTopY + 0.01, -0.35);
-  lidGroup.rotation.y = -0.2;
-  group.add(lidGroup);
-  occluderMeshes.push(lidGroup);
+    lidGroup.position.set(boxInnerDimensions.width / 2 + lidWidth / 2 + 1.45, tableTopY + 0.01, -0.35);
+    lidGroup.rotation.y = -0.2;
+    group.add(lidGroup);
+    occluderMeshes.push(lidGroup);
+  }
 
   // ============================================================================
   // 3. VAULT ROOM FLOOR & BACK WALL

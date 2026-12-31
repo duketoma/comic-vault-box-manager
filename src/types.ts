@@ -370,4 +370,20 @@ export interface PublisherProfile {
   updatedAt?: string;
 }
 
+export interface EventProfile {
+  slug: string;
+  name: string;
+  aliases?: string[];
+  blurb?: string;
+  publisher?: string | null;
+  startYear?: number | null;
+  endYear?: number | null;
+  accentColor?: string;
+  issueOrder: string[]; // Canonical ordered list of comic IDs (masterComicId || id)
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export * from './types/readingChallenge.types';
