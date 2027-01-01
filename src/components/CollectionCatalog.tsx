@@ -29,6 +29,7 @@ import {
 import { CatalogSortModal } from './CatalogSortModal';
 import { EventOrderModal } from './EventOrderModal';
 import { FullArtShowcaseModal } from './FullArtShowcaseModal';
+import { AddMissingIssueModal } from './AddMissingIssueModal';
 import { VaultSpotlightBanner } from './VaultSpotlightBanner';
 import { LongboxFlipView } from './LongboxFlipView';
 import { 
@@ -156,6 +157,7 @@ export interface CollectionCatalogProps {
   selectedSeries?: string;
   onSelectSeries?: (series: string) => void;
   onOpenGenerateWishlist?: (seriesName?: string) => void;
+  onAddComic?: (comic: ComicBook) => void;
   isLoading?: boolean;
   filters?: CatalogFilters;
   onUpdateFilters?: React.Dispatch<React.SetStateAction<CatalogFilters>>;
@@ -229,6 +231,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   selectedSeries: controlledSelectedSeries,
   onSelectSeries: onSelectSeriesProp,
   onOpenGenerateWishlist,
+  onAddComic,
   isLoading = false,
   filters,
   onUpdateFilters,
@@ -292,6 +295,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     updateFilter('selectedRunProgress', val);
   const [showRunMatrix, setShowRunMatrix] = useState<boolean>(true);
   const [copiedMissing, setCopiedMissing] = useState<boolean>(false);
+  const [missingIssueToAdd, setMissingIssueToAdd] = useState<{ issueNumber: number; isAnnual: boolean } | null>(null);
   const selectedGenre = activeFilters.selectedGenre;
   const setSelectedGenre = (val: string) => updateFilter('selectedGenre', val);
   const selectedPublisher = activeFilters.selectedPublisher;
@@ -1653,9 +1657,27 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
         const remaining = publishedCount ? Math.max(0, publishedCount - ownedCount) : null;
         const isComplete = publishedCount ? ownedCount >= publishedCount : false;
 
-        const ownedNums = stat?.ownedIssueNumbers || [];
-        const wishlistNums = stat?.wishlistIssueNumbers || [];
-        const missingNums = stat?.missingIssueNumbers || [];
+        const ownedNums: number[] = stat?.ownedIssueNumbers || [];
+        const wishlistNums: number[] = stat?.wishlistIssueNumbers || [];
+        const missingNums: number[] = stat?.missingIssueNumbers || [];
+        const ownedAnnualNums: number[] = stat?.ownedAnnualNumbers || [];
+        const wishlistAnnualNums: number[] = stat?.wishlistAnnualNumbers || [];
+        const missingAnnualNums: number[] = stat?.missingAnnualNumbers || [];
+        const annualCount: number = stat?.annualCount || 0;
+        const publishedAnnualCount: number =
+          stat?.knownAnnualIssues !== undefined ? stat.knownAnnualIssues : annualCount;
+        const sequentialAnnualTotal: number = stat?.sequentialAnnualTotal || 0;
+        const ownedAnnualCount: number = stat?.ownedAnnualCount || 0;
+        const wishlistAnnualCount: number = stat?.wishlistAnnualCount || 0;
+        const specialIssueCount: number = stat?.specialIssueCount || 0;
+        const ownedSpecialIssueCount: number = stat?.ownedSpecialIssueCount || 0;
+        const regularTotal: number =
+          stat?.regularTotalIssues ||
+          (publishedCount ? Math.max(0, publishedCount - publishedAnnualCount - specialIssueCount) : 0);
+        const wishlistSet = new Set(wishlistNums);
+        const unWishlistedMissingNums = missingNums.filter((n) => !wishlistSet.has(n));
+        const wishlistAnnualSet = new Set(wishlistAnnualNums);
+        const unWishlistedMissingAnnualNums = missingAnnualNums.filter((n) => !wishlistAnnualSet.has(n));
 
         return (
           <div className="bg-white dark:bg-slate-900 border-2 border-indigo-500/30 dark:border-indigo-500/40 rounded-2xl p-5 shadow-sm space-y-4">
@@ -1764,16 +1786,20 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
                       Issue Run Matrix & Path to 100%
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      ({ownedNums.length} owned, {missingNums.length} missing{wishlistNums.length > 0 ? `, ${wishlistNums.length} wishlist` : ''})
+                      ({ownedNums.length} owned, {missingNums.length} missing{wishlistNums.length > 0 ? `, ${wishlistNums.length} wishlist` : ''}{publishedAnnualCount > 0 ? `, +${publishedAnnualCount} annual${publishedAnnualCount === 1 ? '' : 's'}` : ''}{specialIssueCount > 0 ? `, +${specialIssueCount} special${specialIssueCount === 1 ? '' : 's'}` : ''})
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {missingNums.length > 0 && (
+                    {(missingNums.length > 0 || missingAnnualNums.length > 0) && (
                       <button
                         type="button"
                         onClick={() => {
-                          const text = `${selectedSeries} - Missing Issues to complete run (${missingNums.length}): #${missingNums.join(', #')}`;
+                          const parts: string[] = [];
+                          if (missingNums.length > 0) parts.push(`#${missingNums.join(', #')}`);
+                          if (missingAnnualNums.length > 0) parts.push(missingAnnualNums.map((n) => `Annual #${n}`).join(', '));
+                          const totalMissing = missingNums.length + missingAnnualNums.length;
+                          const text = `${selectedSeries} - Missing Issues to complete run (${totalMissing}): ${parts.join(', ')}`;
                           navigator.clipboard.writeText(text);
                           setCopiedMissing(true);
                           setTimeout(() => setCopiedMissing(false), 2000);
@@ -1795,7 +1821,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
                       </button>
                     )}
 
-                    {onOpenGenerateWishlist && (
+                    {onOpenGenerateWishlist && (unWishlistedMissingNums.length > 0 || unWishlistedMissingAnnualNums.length > 0) && (
                       <button
                         type="button"
                         onClick={() => onOpenGenerateWishlist(selectedSeries)}
@@ -1820,11 +1846,26 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
 
                 {showRunMatrix && (
                   <div className="mt-2">
-                    {publishedCount <= 60 ? (
+                    {regularTotal <= 60 ? (
                       <div className="flex flex-wrap gap-1.5 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 max-h-48 overflow-y-auto">
-                        {Array.from({ length: publishedCount }, (_, idx) => idx + 1).map((num) => {
+                        {Array.from({ length: regularTotal }, (_, idx) => idx + 1).map((num) => {
                           const isOwned = ownedNums.includes(num);
                           const isWishlist = wishlistNums.includes(num);
+                          if (!isOwned && !isWishlist && onAddComic) {
+                            return (
+                              <button
+                                key={num}
+                                type="button"
+                                onClick={() => setMissingIssueToAdd({ issueNumber: num, isAnnual: false })}
+                                className="text-[11px] font-bold px-2 py-1 rounded-md border flex items-center gap-1 transition-all bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-dashed border-slate-300 dark:border-slate-700 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 cursor-pointer"
+                                title={`Issue #${num}: Missing — click to add to Wishlist`}
+                                aria-label={`Add issue #${num} to Wishlist`}
+                              >
+                                <span>#{num}</span>
+                                <span className="text-[9px] opacity-75 font-normal">Need</span>
+                              </button>
+                            );
+                          }
                           return (
                             <div
                               key={num}
@@ -1848,7 +1889,19 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
                       <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700/60 space-y-2 text-xs">
                         <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
                           <span>
-                            <strong>{ownedNums.length}</strong> of <strong>{publishedCount}</strong> issues owned.
+                            <strong>{ownedNums.length}</strong> of <strong>{regularTotal}</strong> regular issues owned
+                            {publishedAnnualCount > 0 && (
+                              <>
+                                {' '}+ <strong>{ownedAnnualCount}</strong>/{publishedAnnualCount} annual{publishedAnnualCount === 1 ? '' : 's'}
+                                {wishlistAnnualCount > 0 ? ` (${wishlistAnnualCount} wishlisted)` : ''}
+                              </>
+                            )}
+                            {specialIssueCount > 0 && (
+                              <>
+                                {' '}+ <strong>{ownedSpecialIssueCount}</strong>/{specialIssueCount} special{specialIssueCount === 1 ? '' : 's'}
+                              </>
+                            )}
+                            .
                           </span>
                           {missingNums.length > 0 ? (
                             <span className="text-amber-800 dark:text-amber-400 font-bold">
@@ -1861,15 +1914,121 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
                           )}
                         </div>
 
-                        {missingNums.length > 0 && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            <span className="font-semibold text-slate-700 dark:text-slate-300 mr-1">Missing issues preview:</span>
-                            <span>
-                              {missingNums.slice(0, 30).map(n => `#${n}`).join(', ')}
-                              {missingNums.length > 30 && ` ...and ${missingNums.length - 30} more`}
-                            </span>
+                        {missingNums.length > 0 && unWishlistedMissingNums.length > 0 ? (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">Missing issues preview:</span>
+                              {onAddComic && (
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                  (click any issue to add to Wishlist)
+                                </span>
+                              )}
+                            </div>
+                            {onAddComic ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {unWishlistedMissingNums.slice(0, 30).map((n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    onClick={() => setMissingIssueToAdd({ issueNumber: n, isAnnual: false })}
+                                    className="text-[11px] font-bold px-2 py-0.5 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 transition-colors cursor-pointer"
+                                    title={`Issue #${n}: Missing — click to add to Wishlist`}
+                                    aria-label={`Add issue #${n} to Wishlist`}
+                                  >
+                                    #{n}
+                                  </button>
+                                ))}
+                                {unWishlistedMissingNums.length > 30 && (
+                                  <span className="text-[11px] text-slate-400 dark:text-slate-500 self-center">
+                                    ...and {unWishlistedMissingNums.length - 30} more
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span>
+                                {unWishlistedMissingNums.slice(0, 30).map(n => `#${n}`).join(', ')}
+                                {unWishlistedMissingNums.length > 30 && ` ...and ${unWishlistedMissingNums.length - 30} more`}
+                              </span>
+                            )}
+                          </div>
+                        ) : missingNums.length > 0 ? (
+                          <div className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                            All {missingNums.length} missing regular {missingNums.length === 1 ? 'issue is' : 'issues are'} already on your wishlist.
+                          </div>
+                        ) : null}
+
+                        {sequentialAnnualTotal > 0 && unWishlistedMissingAnnualNums.length > 0 && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-violet-700 dark:text-violet-300">Missing annuals:</span>
+                              {onAddComic && (
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                  (click any annual to add to Wishlist)
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {unWishlistedMissingAnnualNums.map((annNum) =>
+                                onAddComic ? (
+                                  <button
+                                    key={`missing-ann-${annNum}`}
+                                    type="button"
+                                    onClick={() => setMissingIssueToAdd({ issueNumber: annNum, isAnnual: true })}
+                                    className="text-[11px] font-bold px-2 py-0.5 rounded-md border border-dashed border-violet-300 dark:border-violet-700 bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 transition-colors cursor-pointer"
+                                    title={`Annual #${annNum}: Missing — click to add to Wishlist`}
+                                    aria-label={`Add Annual #${annNum} to Wishlist`}
+                                  >
+                                    Annual #{annNum}
+                                  </button>
+                                ) : (
+                                  <span key={`missing-ann-${annNum}`}>Annual #{annNum}</span>
+                                )
+                              )}
+                            </div>
                           </div>
                         )}
+                      </div>
+                    )}
+
+                    {/* Annuals Matrix Strip for compact runs (<= 60 regular issues) */}
+                    {regularTotal <= 60 && sequentialAnnualTotal > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 p-2.5 bg-violet-50/50 dark:bg-violet-950/20 rounded-xl border border-violet-200/70 dark:border-violet-900/50">
+                        <span className="text-[11px] font-bold text-violet-700 dark:text-violet-300 mr-1">Annuals:</span>
+                        {Array.from({ length: sequentialAnnualTotal }, (_, idx) => idx + 1).map((annNum) => {
+                          const isOwnedAnn = ownedAnnualNums.includes(annNum);
+                          const isWishlistAnn = wishlistAnnualNums.includes(annNum);
+                          if (!isOwnedAnn && !isWishlistAnn && onAddComic) {
+                            return (
+                              <button
+                                key={`ann-${annNum}`}
+                                type="button"
+                                onClick={() => setMissingIssueToAdd({ issueNumber: annNum, isAnnual: true })}
+                                className="text-[11px] font-bold px-2 py-1 rounded-md border flex items-center gap-1 transition-all bg-white dark:bg-slate-800 text-violet-600 dark:text-violet-300 border-dashed border-violet-300 dark:border-violet-700 hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 cursor-pointer"
+                                title={`Annual #${annNum}: Missing — click to add to Wishlist`}
+                                aria-label={`Add Annual #${annNum} to Wishlist`}
+                              >
+                                <span>Annual #{annNum}</span>
+                                <span className="text-[9px] opacity-75 font-normal">Need</span>
+                              </button>
+                            );
+                          }
+                          return (
+                            <div
+                              key={`ann-${annNum}`}
+                              className={`text-[11px] font-bold px-2 py-1 rounded-md border flex items-center gap-1 transition-all ${
+                                isOwnedAnn
+                                  ? 'bg-violet-600 dark:bg-violet-500 text-white border-violet-700 shadow-xs'
+                                  : isWishlistAnn
+                                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
+                                  : 'bg-white dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-dashed border-slate-300 dark:border-slate-700'
+                              }`}
+                              title={isOwnedAnn ? `Annual #${annNum}: Owned` : isWishlistAnn ? `Annual #${annNum}: On Wishlist` : `Annual #${annNum}: Missing`}
+                            >
+                              {isOwnedAnn && <CheckCircle2 className="w-2.5 h-2.5" />}
+                              <span>Annual #{annNum}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -2560,6 +2719,22 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
               onEventsChanged(next);
             }
           }}
+        />
+      )}
+
+      {/* Individual Missing Issue / Annual Quick-Add to Wishlist Modal */}
+      {missingIssueToAdd !== null && selectedSeries !== 'all' && onAddComic && (
+        <AddMissingIssueModal
+          isOpen={missingIssueToAdd !== null}
+          onClose={() => setMissingIssueToAdd(null)}
+          seriesName={selectedSeries}
+          issueNumber={missingIssueToAdd.issueNumber}
+          isAnnual={missingIssueToAdd.isAnnual}
+          seriesComics={comics.filter(
+            (c) => (c.seriesName || c.title || '').trim().toLowerCase() === selectedSeries.toLowerCase().trim()
+          )}
+          seriesTotal={seriesTotalsMap.get(selectedSeries.toLowerCase().trim()) || null}
+          onAddComic={onAddComic}
         />
       )}
     </div>

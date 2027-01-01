@@ -147,6 +147,8 @@ export interface SeriesIssueTotal {
   seriesName: string;
   volume?: string;
   issueCount: number;
+  regularIssueCount?: number;
+  annualIssueCount?: number;
   status?: SeriesStatus;
   createdAt?: string;
   updatedAt?: string;

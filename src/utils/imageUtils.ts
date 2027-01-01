@@ -274,18 +274,19 @@ function buildIssueRegex(issueStr: string): RegExp | null {
     const isNegative = numMatch[1].startsWith('-');
     const digits = isNegative ? numMatch[1].slice(1) : numMatch[1];
     const suffix = numMatch[2].trim();
-    // Allow optional minus sign if file dropped it (e.g. JLX #1 matching JLX #-1)
-    const signPrefix = isNegative ? '-?\\s*' : '';
+    // Strictly distinguish negative issues (e.g. #-1 Flashback) from positive issues (#1)
+    const signPrefix = isNegative ? '-\\s*' : '';
+    const lookbehind = isNegative ? '(?<![0-9a-zA-Z])' : '(?<![0-9a-zA-Z-])';
     if (!suffix) {
       if (digits === '0') {
-        return new RegExp(`(?<![0-9a-zA-Z])#?${signPrefix}0+(?![0-9a-zA-Z])`, 'i');
+        return new RegExp(`${lookbehind}#?${signPrefix}0+(?![0-9a-zA-Z])`, 'i');
       }
       const val = parseInt(digits, 10);
-      return new RegExp(`(?<![0-9a-zA-Z])#?${signPrefix}0*${val}(?![0-9a-zA-Z])`, 'i');
+      return new RegExp(`${lookbehind}#?${signPrefix}0*${val}(?![0-9a-zA-Z])`, 'i');
     } else {
       const escapedSuffix = suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const val = parseInt(digits, 10);
-      return new RegExp(`(?<![0-9a-zA-Z])#?${signPrefix}0*${val}[\\s\\-_.]*${escapedSuffix}(?![0-9a-zA-Z])`, 'i');
+      return new RegExp(`${lookbehind}#?${signPrefix}0*${val}[\\s\\-_.]*${escapedSuffix}(?![0-9a-zA-Z])`, 'i');
     }
   }
 

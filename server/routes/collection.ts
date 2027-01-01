@@ -96,6 +96,48 @@ function normalizeSeriesStatus(val: unknown): 'Ongoing' | 'Completed' {
   return String(val || '').trim().toLowerCase() === 'ongoing' ? 'Ongoing' : 'Completed';
 }
 
+function parseOptionalNonNegInt(val: unknown): number | null {
+  if (val === undefined || val === null || val === '') return null;
+  const parsed = parseInt(String(val), 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function normalizeSeriesTotalCounts(item: Record<string, any> | null | undefined): {
+  issueCount: number;
+  regularIssueCount: number | null;
+  annualIssueCount: number | null;
+} {
+  const regRaw = parseOptionalNonNegInt(item?.regularIssueCount ?? item?.regular_issue_count);
+  const annRaw = parseOptionalNonNegInt(item?.annualIssueCount ?? item?.annual_issue_count);
+  const totalRaw = Math.max(0, parseInt(String(item?.issueCount ?? item?.issue_count ?? 0), 10) || 0);
+
+  if (regRaw !== null || annRaw !== null) {
+    const regularIssueCount = regRaw ?? Math.max(0, totalRaw - (annRaw ?? 0));
+    const annualIssueCount = annRaw ?? 0;
+    const issueCount = regularIssueCount + annualIssueCount;
+    return { issueCount, regularIssueCount, annualIssueCount };
+  }
+  return { issueCount: totalRaw, regularIssueCount: null, annualIssueCount: null };
+}
+
+function mapFirestoreSeriesTotalDoc(id: string, data: Record<string, any>, fallbackTimestamp: string) {
+  const counts = normalizeSeriesTotalCounts(data);
+  return {
+    id,
+    publisher: data.publisher,
+    seriesName: data.seriesName || data.series_name,
+    volume: data.volume || '',
+    issueCount: counts.issueCount,
+    ...(counts.regularIssueCount !== null ? { regularIssueCount: counts.regularIssueCount } : {}),
+    ...(counts.annualIssueCount !== null ? { annualIssueCount: counts.annualIssueCount } : {}),
+    status: normalizeSeriesStatus(data.status),
+    updatedAt: data.updatedAt || data.updated_at || fallbackTimestamp,
+  };
+}
+
+const PG_SERIES_TOTALS_SELECT_COLS =
+  'id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", regular_issue_count AS "regularIssueCount", annual_issue_count AS "annualIssueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt"';
+
 function buildSeriesTotalDocId(seriesName: string, volume: string): string {
   return `${seriesName}__vol_${volume}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
@@ -387,7 +429,7 @@ collectionRouter.get('/api/collection', async (req, res) => {
       const [comics, boxes, seriesTotals, creatorTypesResult, timeRes] = await Promise.all([
         pool!.query('SELECT * FROM comic_books ORDER BY created_at DESC, title ASC'),
         pool!.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id'),
-        pool!.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'),
+        pool!.query(`SELECT ${PG_SERIES_TOTALS_SELECT_COLS} FROM series_issue_totals ORDER BY series_name ASC`),
         pool!.query(PG_CREATOR_TYPES_SQL),
         pool!.query('SELECT NOW() AS server_time'),
       ]);
@@ -433,18 +475,9 @@ collectionRouter.get('/api/collection', async (req, res) => {
       .map((box: any) => mapFirestoreBoxDoc(box, serverTimestamp))
       .sort((a, b) => a.id - b.id);
 
-    const seriesTotals = seriesTotalsSnap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        publisher: data.publisher,
-        seriesName: data.seriesName || data.series_name,
-        volume: data.volume || '',
-        issueCount: Number(data.issueCount || data.issue_count || 0),
-        status: normalizeSeriesStatus(data.status),
-        updatedAt: data.updatedAt || data.updated_at || serverTimestamp,
-      };
-    });
+    const seriesTotals = seriesTotalsSnap.docs.map((d) =>
+      mapFirestoreSeriesTotalDoc(d.id, d.data(), serverTimestamp)
+    );
 
     // Derive creator types from creator contributions + canonical metadata doc
     const typeSet = new Set<string>(await loadFirestoreCustomCreatorTypes(db));
@@ -1115,18 +1148,20 @@ collectionRouter.post('/api/sync', async (req, res) => {
           const publisher = String(item.publisher || 'Unknown Publisher').trim();
           const seriesName = String(item.seriesName || '').trim();
           const volume = String(item.volume ?? '').trim();
-          const issueCount = Math.max(0, parseInt(String(item.issueCount), 10) || 0);
+          const { issueCount, regularIssueCount, annualIssueCount } = normalizeSeriesTotalCounts(item);
           const status = normalizeSeriesStatus(item.status);
           if (seriesName) {
             await client.query(
-              `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, status, updated_at)
-               VALUES ($1, $2, $3, $4, $5, NOW())
+              `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, regular_issue_count, annual_issue_count, status, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
                ON CONFLICT (series_name, volume) DO UPDATE SET
                  publisher = EXCLUDED.publisher,
                  issue_count = EXCLUDED.issue_count,
+                 regular_issue_count = COALESCE(EXCLUDED.regular_issue_count, series_issue_totals.regular_issue_count),
+                 annual_issue_count = COALESCE(EXCLUDED.annual_issue_count, series_issue_totals.annual_issue_count),
                  status = EXCLUDED.status,
                  updated_at = NOW()`,
-              [publisher, seriesName, volume, issueCount, status]
+              [publisher, seriesName, volume, issueCount, regularIssueCount, annualIssueCount, status]
             );
             pushedCount++;
           }
@@ -1254,7 +1289,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
       if (!lastSyncDate) {
         const comicsRes = await client.query('SELECT * FROM comic_books ORDER BY created_at DESC, title ASC');
         const boxesRes = await client.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 ORDER BY id');
-        const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC');
+        const seriesTotalsRes = await client.query(`SELECT ${PG_SERIES_TOTALS_SELECT_COLS} FROM series_issue_totals ORDER BY series_name ASC`);
 
         await client.query('COMMIT');
 
@@ -1273,7 +1308,7 @@ collectionRouter.post('/api/sync', async (req, res) => {
         const lastSyncIso = lastSyncDate.toISOString();
         const comicsRes = await client.query('SELECT * FROM comic_books WHERE updated_at >= $1 ORDER BY created_at DESC, title ASC', [lastSyncIso]);
         const boxesRes = await client.query('SELECT id, name, location, max_capacity, box_type, color_tag, notes, updated_at FROM storage_boxes WHERE id > 0 AND updated_at >= $1 ORDER BY id', [lastSyncIso]);
-        const seriesTotalsRes = await client.query('SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals WHERE updated_at >= $1 ORDER BY series_name ASC', [lastSyncIso]);
+        const seriesTotalsRes = await client.query(`SELECT ${PG_SERIES_TOTALS_SELECT_COLS} FROM series_issue_totals WHERE updated_at >= $1 ORDER BY series_name ASC`, [lastSyncIso]);
         const deletedRes = await client.query('SELECT entity_type, entity_id FROM deleted_records WHERE deleted_at >= $1', [lastSyncIso]);
 
         await client.query('COMMIT');
@@ -1384,12 +1419,15 @@ collectionRouter.post('/api/sync', async (req, res) => {
         if (seriesName) {
           const key = mut.entityId || buildSeriesTotalDocId(seriesName, volume);
           const seriesRef = db.collection('series_issue_totals').doc(key);
+          const { issueCount, regularIssueCount, annualIssueCount } = normalizeSeriesTotalCounts(item);
           await seriesRef.set(
             {
               publisher: item.publisher || 'Unknown Publisher',
               seriesName,
               volume,
-              issueCount: Math.max(0, parseInt(String(item.issueCount), 10) || 0),
+              issueCount,
+              ...(regularIssueCount !== null ? { regularIssueCount } : {}),
+              ...(annualIssueCount !== null ? { annualIssueCount } : {}),
               status: normalizeSeriesStatus(item.status),
               updatedAt: nowIso,
             },
@@ -1537,18 +1575,9 @@ collectionRouter.post('/api/sync', async (req, res) => {
       pulledBoxes = pulledBoxes.filter((b) => new Date(b.updatedAt).getTime() >= lastSyncMs);
     }
 
-    const seriesTotals = seriesTotalsSnap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        publisher: data.publisher,
-        seriesName: data.seriesName || data.series_name,
-        volume: data.volume || '',
-        issueCount: Number(data.issueCount || data.issue_count || 0),
-        status: normalizeSeriesStatus(data.status),
-        updatedAt: data.updatedAt || data.updated_at || serverTimestamp,
-      };
-    });
+    const seriesTotals = seriesTotalsSnap.docs.map((d) =>
+      mapFirestoreSeriesTotalDoc(d.id, d.data(), serverTimestamp)
+    );
 
     const deletedComicIds: string[] = [];
     const deletedBoxIds: number[] = [];
@@ -1680,7 +1709,7 @@ collectionRouter.get('/api/series-totals', async (_req, res) => {
     if (!ensurePostgresPool(res)) return;
     try {
       const result = await pool!.query(
-        'SELECT id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", COALESCE(status, \'Completed\') AS "status", updated_at AS "updatedAt" FROM series_issue_totals ORDER BY series_name ASC'
+        `SELECT ${PG_SERIES_TOTALS_SELECT_COLS} FROM series_issue_totals ORDER BY series_name ASC`
       );
       return res.json(result.rows);
     } catch (error) {
@@ -1693,18 +1722,8 @@ collectionRouter.get('/api/series-totals', async (_req, res) => {
   try {
     const db = getFirestoreDb();
     const snap = await db.collection('series_issue_totals').get();
-    const seriesTotals = snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        publisher: data.publisher,
-        seriesName: data.seriesName || data.series_name,
-        volume: data.volume || '',
-        issueCount: Number(data.issueCount || data.issue_count || 0),
-        status: normalizeSeriesStatus(data.status),
-        updatedAt: data.updatedAt || data.updated_at || new Date().toISOString(),
-      };
-    });
+    const nowIso = new Date().toISOString();
+    const seriesTotals = snap.docs.map((d) => mapFirestoreSeriesTotalDoc(d.id, d.data(), nowIso));
     res.json(seriesTotals);
   } catch (error: any) {
     res.status(500).json({ error: `Unable to load series totals: ${error.message}` });
@@ -1730,19 +1749,21 @@ collectionRouter.post('/api/series-totals', requireAdmin, async (req, res) => {
         const publisher = String(item.publisher || 'Unknown Publisher').trim();
         const seriesName = String(item.seriesName || '').trim();
         const volume = String(item.volume ?? '').trim();
-        const issueCount = Math.max(0, parseInt(String(item.issueCount), 10) || 0);
+        const { issueCount, regularIssueCount, annualIssueCount } = normalizeSeriesTotalCounts(item);
         const status = normalizeSeriesStatus(item.status);
         if (!seriesName) continue;
         const upsertRes = await client.query(
-          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, status, updated_at)
-           VALUES ($1, $2, $3, $4, $5, NOW())
+          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, regular_issue_count, annual_issue_count, status, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
            ON CONFLICT (series_name, volume) DO UPDATE SET
              publisher = EXCLUDED.publisher,
              issue_count = EXCLUDED.issue_count,
+             regular_issue_count = COALESCE(EXCLUDED.regular_issue_count, series_issue_totals.regular_issue_count),
+             annual_issue_count = COALESCE(EXCLUDED.annual_issue_count, series_issue_totals.annual_issue_count),
              status = EXCLUDED.status,
              updated_at = NOW()
-           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
-          [publisher, seriesName, volume, issueCount, status]
+           RETURNING ${PG_SERIES_TOTALS_SELECT_COLS}`,
+          [publisher, seriesName, volume, issueCount, regularIssueCount, annualIssueCount, status]
         );
         if (upsertRes.rows[0]) saved.push(upsertRes.rows[0]);
         upserted++;
@@ -1776,7 +1797,7 @@ collectionRouter.post('/api/series-totals', requireAdmin, async (req, res) => {
       const volume = String(item.volume ?? '').trim();
       if (!seriesName) continue;
       const publisher = String(item.publisher || 'Unknown Publisher').trim();
-      const issueCount = Math.max(0, parseInt(String(item.issueCount), 10) || 0);
+      const { issueCount, regularIssueCount, annualIssueCount } = normalizeSeriesTotalCounts(item);
       const status = normalizeSeriesStatus(item.status);
       const key =
         item.id && typeof item.id === 'string' && !item.id.includes('/')
@@ -1788,6 +1809,8 @@ collectionRouter.post('/api/series-totals', requireAdmin, async (req, res) => {
         seriesName,
         volume,
         issueCount,
+        ...(regularIssueCount !== null ? { regularIssueCount } : {}),
+        ...(annualIssueCount !== null ? { annualIssueCount } : {}),
         status,
         updatedAt: nowIso,
       };
@@ -1813,7 +1836,7 @@ collectionRouter.put('/api/series-totals/:id', requireAdmin, async (req, res) =>
   const publisher = String(req.body?.publisher || 'Unknown Publisher').trim();
   const seriesName = String(req.body?.seriesName || '').trim();
   const volume = String(req.body?.volume ?? '').trim();
-  const issueCount = Math.max(0, parseInt(String(req.body?.issueCount), 10) || 0);
+  const { issueCount, regularIssueCount, annualIssueCount } = normalizeSeriesTotalCounts(req.body);
   const status = normalizeSeriesStatus(req.body?.status);
   const originalSeriesName = String(req.body?.originalSeriesName || '').trim();
   const originalVolume = String(req.body?.originalVolume ?? '').trim();
@@ -1863,32 +1886,34 @@ collectionRouter.put('/api/series-totals/:id', requireAdmin, async (req, res) =>
         await client.query('DELETE FROM series_issue_totals WHERE id = $1', [existingRow.id]);
         const mergeRes = await client.query(
           `UPDATE series_issue_totals
-           SET publisher = $1, series_name = $2, volume = $3, issue_count = $4, status = $5, updated_at = NOW()
-           WHERE id = $6
-           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
-          [publisher, seriesName, volume, issueCount, status, conflictRow.id]
+           SET publisher = $1, series_name = $2, volume = $3, issue_count = $4, regular_issue_count = $5, annual_issue_count = $6, status = $7, updated_at = NOW()
+           WHERE id = $8
+           RETURNING ${PG_SERIES_TOTALS_SELECT_COLS}`,
+          [publisher, seriesName, volume, issueCount, regularIssueCount, annualIssueCount, status, conflictRow.id]
         );
         savedRow = mergeRes.rows[0];
       } else if (existingRow) {
         const updateRes = await client.query(
           `UPDATE series_issue_totals
-           SET publisher = $1, series_name = $2, volume = $3, issue_count = $4, status = $5, updated_at = NOW()
-           WHERE id = $6
-           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
-          [publisher, seriesName, volume, issueCount, status, existingRow.id]
+           SET publisher = $1, series_name = $2, volume = $3, issue_count = $4, regular_issue_count = $5, annual_issue_count = $6, status = $7, updated_at = NOW()
+           WHERE id = $8
+           RETURNING ${PG_SERIES_TOTALS_SELECT_COLS}`,
+          [publisher, seriesName, volume, issueCount, regularIssueCount, annualIssueCount, status, existingRow.id]
         );
         savedRow = updateRes.rows[0];
       } else {
         const insertRes = await client.query(
-          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, status, updated_at)
-           VALUES ($1, $2, $3, $4, $5, NOW())
+          `INSERT INTO series_issue_totals (publisher, series_name, volume, issue_count, regular_issue_count, annual_issue_count, status, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
            ON CONFLICT (series_name, volume) DO UPDATE SET
              publisher = EXCLUDED.publisher,
              issue_count = EXCLUDED.issue_count,
+             regular_issue_count = COALESCE(EXCLUDED.regular_issue_count, series_issue_totals.regular_issue_count),
+             annual_issue_count = COALESCE(EXCLUDED.annual_issue_count, series_issue_totals.annual_issue_count),
              status = EXCLUDED.status,
              updated_at = NOW()
-           RETURNING id, publisher, series_name AS "seriesName", volume, issue_count AS "issueCount", status, updated_at AS "updatedAt"`,
-          [publisher, seriesName, volume, issueCount, status]
+           RETURNING ${PG_SERIES_TOTALS_SELECT_COLS}`,
+          [publisher, seriesName, volume, issueCount, regularIssueCount, annualIssueCount, status]
         );
         savedRow = insertRes.rows[0];
       }
@@ -1931,6 +1956,8 @@ collectionRouter.put('/api/series-totals/:id', requireAdmin, async (req, res) =>
       seriesName,
       volume,
       issueCount,
+      ...(regularIssueCount !== null ? { regularIssueCount } : {}),
+      ...(annualIssueCount !== null ? { annualIssueCount } : {}),
       status,
       updatedAt: nowIso,
     };

@@ -845,6 +845,17 @@ export function compareComicsMultiSort(
         }
       }
 
+      // When sorting by publication date with separateAnnuals enabled, keep regular issues
+      // grouped before Annuals (in both ascending and descending date order) rather than
+      // interleaving Annuals among regular issues.
+      if (criterion.field === 'publicationYear' && options.separateAnnuals) {
+        const aAnn = isAnnualComic(a);
+        const bAnn = isAnnualComic(b);
+        if (aAnn !== bAnn) {
+          return aAnn ? 1 : -1;
+        }
+      }
+
       const diff = compareComicsByField(a, b, criterion.field, options);
       if (diff !== 0) {
         // Special case: if sorting by event and one item has no event,

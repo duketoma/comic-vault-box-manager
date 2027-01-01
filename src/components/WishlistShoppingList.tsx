@@ -422,6 +422,7 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-[repeat(auto-fill,minmax(360px,1fr))] gap-3.5 3xl:gap-4">
           {filteredAndSortedList.map((item, index) => {
             const isChecked = selectedComicIds.has(item.comic.id);
+            const comicNotes = (item.comic.notes || '').trim();
 
             // Styling based on primary driver
             const driverBadge = (() => {
@@ -615,16 +616,20 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
                 </div>
 
                 {/* Footer with Card Actions & Value */}
-                <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">
-                  <div className="flex items-center gap-2">
-                    {item.comic.estimatedValue ? (
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.comic.estimatedValue != null &&
+                    !Number.isNaN(Number(item.comic.estimatedValue)) &&
+                    Number(item.comic.estimatedValue) > 0 ? (
                       <span className="font-extrabold text-emerald-700 dark:text-emerald-400 flex items-center gap-0.5">
                         <DollarSign className="w-3.5 h-3.5 -mr-0.5" />
-                        <span>{item.comic.estimatedValue.toFixed(2)}</span>
+                        <span>{Number(item.comic.estimatedValue).toFixed(2)}</span>
                       </span>
-                    ) : item.comic.purchasePrice ? (
+                    ) : item.comic.purchasePrice != null &&
+                      !Number.isNaN(Number(item.comic.purchasePrice)) &&
+                      Number(item.comic.purchasePrice) > 0 ? (
                       <span className="font-bold text-slate-500 dark:text-slate-400">
-                        ${item.comic.purchasePrice.toFixed(2)}
+                        ${Number(item.comic.purchasePrice).toFixed(2)}
                       </span>
                     ) : (
                       <span className="text-[10px] text-slate-400">Price N/A</span>
@@ -637,10 +642,20 @@ export const WishlistShoppingList: React.FC<WishlistShoppingListProps> = ({
                     )}
                   </div>
 
+                  {comicNotes && (
+                    <span
+                      onClick={() => onSelectComic?.(item.comic)}
+                      className="flex-1 min-w-0 text-[11px] italic text-slate-600 dark:text-slate-300 truncate px-1.5 cursor-pointer hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                      title={comicNotes}
+                    >
+                      {comicNotes}
+                    </span>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => handleToggleSelect(item.comic.id)}
-                    className={`px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 ${
+                    className={`shrink-0 px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center gap-1.5 ${
                       isChecked
                         ? 'bg-rose-600 text-white shadow-xs'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-600'

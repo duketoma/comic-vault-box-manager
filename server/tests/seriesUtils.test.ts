@@ -117,4 +117,69 @@ assert.ok(flashInfo);
 assert.equal(flashInfo.totalPublished, 144);
 assert.equal(flashInfo.seriesStatus, 'Ongoing');
 
+// 3. Explicit regularIssueCount + annualIssueCount prevents phantom missing regular issues
+// even when the user has not yet added any Annuals to their collection/wishlist
+const splitTotals: SeriesIssueTotal[] = [
+  {
+    id: 10,
+    publisher: 'Marvel Comics',
+    seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+    volume: '1',
+    issueCount: 158,
+    regularIssueCount: 149,
+    annualIssueCount: 9,
+    status: 'Completed',
+  },
+];
+const xfSampleComics: ComicBook[] = [
+  {
+    ...mockComics[1],
+    id: 'xf-1',
+    seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+    issueNumber: '1',
+  },
+  {
+    ...mockComics[1],
+    id: 'xf-149',
+    seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+    issueNumber: '149',
+  },
+];
+const splitMap = computeSeriesCompletionMap(xfSampleComics, splitTotals);
+const xfSplit = splitMap.get('x-factor (vol. 1) (1985 - 1998)');
+assert.ok(xfSplit);
+assert.equal(xfSplit.knownTotalIssues, 158);
+assert.equal(xfSplit.knownRegularIssues, 149);
+assert.equal(xfSplit.knownAnnualIssues, 9);
+assert.equal(xfSplit.regularTotalIssues, 149, 'Should cap regular issues at 149 even with 0 annuals owned');
+assert.ok(!xfSplit.missingIssueNumbers.includes(150), 'Should NOT recommend phantom issue #150');
+assert.equal(xfSplit.missingIssueNumbers.length, 147, 'Missing #2..#148 = 147 regular issues');
+assert.equal(xfSplit.sequentialAnnualTotal, 9, 'Should expect 9 sequential Annuals');
+assert.deepEqual(xfSplit.missingAnnualNumbers, [1, 2, 3, 4, 5, 6, 7, 8, 9], 'All 9 Annuals missing when 0 owned');
+
+// 4. Year-designated Annuals count toward annualIssueCount without inventing extra sequential Annuals
+const mixedAnnualComics: ComicBook[] = [
+  ...xfSampleComics,
+  {
+    ...mockComics[1],
+    id: 'xf-ann-1',
+    title: 'X-Factor Annual',
+    seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+    issueNumber: '1',
+  },
+  {
+    ...mockComics[1],
+    id: 'xf-ann-95',
+    title: "X-Factor Annual '95",
+    seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+    issueNumber: "'95",
+  },
+];
+const mixedMap = computeSeriesCompletionMap(mixedAnnualComics, splitTotals);
+const xfMixed = mixedMap.get('x-factor (vol. 1) (1985 - 1998)');
+assert.ok(xfMixed);
+assert.equal(xfMixed.yearDesignatedAnnualCount, 1);
+assert.equal(xfMixed.sequentialAnnualTotal, 8, '9 total annuals minus 1 year-designated = 8 sequential slots');
+assert.deepEqual(xfMixed.missingAnnualNumbers, [2, 3, 4, 5, 6, 7, 8], 'Annual #1 owned, #2..#8 missing');
+
 console.log('✓ All seriesUtils unit tests passed!');

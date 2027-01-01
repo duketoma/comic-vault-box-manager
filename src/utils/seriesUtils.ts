@@ -1,5 +1,10 @@
 import { ComicBook, SeriesIssueTotal, SeriesStatus } from '../types';
-import { isAnnualComic, parseIntegerIssueNumber } from './comicSortUtils';
+import {
+  isAnnualComic,
+  isYearDesignatedAnnual,
+  extractAnnualNumber,
+  parseIntegerIssueNumber,
+} from './comicSortUtils';
 
 export interface SeriesCompletionEntry {
   title: string;
@@ -8,6 +13,8 @@ export interface SeriesCompletionEntry {
   volume?: string;
   seriesStatus?: SeriesStatus;
   knownTotalIssues: number;
+  knownRegularIssues?: number;
+  knownAnnualIssues?: number;
   totalIssues: number;
   effectiveTotalIssues: number;
   hasKnownTotal: boolean;
@@ -15,6 +22,15 @@ export interface SeriesCompletionEntry {
   ownedCount: number;
   wishlist: number;
   wishlistCount: number;
+  annualCount: number;
+  ownedAnnualCount: number;
+  wishlistAnnualCount: number;
+  yearDesignatedAnnualCount: number;
+  specialIssueCount: number;
+  ownedSpecialIssueCount: number;
+  wishlistSpecialIssueCount: number;
+  regularTotalIssues: number;
+  sequentialAnnualTotal: number;
   readCount: number;
   unreadCount: number;
   readingCount: number;
@@ -31,6 +47,9 @@ export interface SeriesCompletionEntry {
   ownedIssueNumbers: number[];
   wishlistIssueNumbers: number[];
   missingIssueNumbers: number[];
+  ownedAnnualNumbers: number[];
+  wishlistAnnualNumbers: number[];
+  missingAnnualNumbers: number[];
 }
 
 export function buildSeriesTotalsMap(seriesTotals: SeriesIssueTotal[] = []): Map<string, SeriesIssueTotal> {
@@ -95,7 +114,18 @@ export function computeSeriesCompletionMap(
     let entry = map.get(sKey);
     if (!entry) {
       const totalInfo = lookupSeriesTotal(totalsMap, sName, c.volume, t);
-      const knownTotal = totalInfo?.issueCount || 0;
+      const hasExplicitReg =
+        totalInfo?.regularIssueCount !== undefined && totalInfo?.regularIssueCount !== null;
+      const hasExplicitAnn =
+        totalInfo?.annualIssueCount !== undefined && totalInfo?.annualIssueCount !== null;
+      const explicitReg = hasExplicitReg ? Math.max(0, Number(totalInfo!.regularIssueCount) || 0) : undefined;
+      const explicitAnn = hasExplicitAnn ? Math.max(0, Number(totalInfo!.annualIssueCount) || 0) : undefined;
+      const knownTotal =
+        (totalInfo?.issueCount && totalInfo.issueCount > 0
+          ? totalInfo.issueCount
+          : hasExplicitReg || hasExplicitAnn
+          ? (explicitReg ?? 0) + (explicitAnn ?? 0)
+          : 0) || 0;
 
       entry = {
         title: t,
@@ -104,6 +134,8 @@ export function computeSeriesCompletionMap(
         volume: totalInfo?.volume || c.volume,
         seriesStatus: totalInfo?.status || 'Completed',
         knownTotalIssues: knownTotal,
+        knownRegularIssues: explicitReg,
+        knownAnnualIssues: explicitAnn,
         totalIssues: knownTotal,
         effectiveTotalIssues: knownTotal,
         hasKnownTotal: knownTotal > 0,
@@ -111,6 +143,15 @@ export function computeSeriesCompletionMap(
         ownedCount: 0,
         wishlist: 0,
         wishlistCount: 0,
+        annualCount: 0,
+        ownedAnnualCount: 0,
+        wishlistAnnualCount: 0,
+        yearDesignatedAnnualCount: 0,
+        specialIssueCount: 0,
+        ownedSpecialIssueCount: 0,
+        wishlistSpecialIssueCount: 0,
+        regularTotalIssues: 0,
+        sequentialAnnualTotal: 0,
         readCount: 0,
         unreadCount: 0,
         readingCount: 0,
@@ -127,6 +168,9 @@ export function computeSeriesCompletionMap(
         ownedIssueNumbers: [],
         wishlistIssueNumbers: [],
         missingIssueNumbers: [],
+        ownedAnnualNumbers: [],
+        wishlistAnnualNumbers: [],
+        missingAnnualNumbers: [],
       };
       map.set(sKey, entry);
     }
@@ -136,10 +180,26 @@ export function computeSeriesCompletionMap(
     const num = parseIntegerIssueNumber(c.issueNumber);
     const isAnnual = isAnnualComic(c);
 
+    const isSpecialNonPositive = !isAnnual && !isNaN(num) && num <= 0;
+
     if (c.readingStatus === 'Wishlist') {
       entry.wishlist += 1;
       entry.wishlistCount += 1;
-      if (!isAnnual && !isNaN(num) && !entry.wishlistIssueNumbers.includes(num)) {
+      if (isAnnual) {
+        entry.annualCount += 1;
+        entry.wishlistAnnualCount += 1;
+        if (isYearDesignatedAnnual(c)) {
+          entry.yearDesignatedAnnualCount += 1;
+        } else {
+          const annNum = extractAnnualNumber(c);
+          if (annNum !== null && annNum > 0 && !entry.wishlistAnnualNumbers.includes(annNum)) {
+            entry.wishlistAnnualNumbers.push(annNum);
+          }
+        }
+      } else if (isSpecialNonPositive) {
+        entry.specialIssueCount += 1;
+        entry.wishlistSpecialIssueCount += 1;
+      } else if (!isNaN(num) && !entry.wishlistIssueNumbers.includes(num)) {
         entry.wishlistIssueNumbers.push(num);
       }
     } else {
@@ -153,7 +213,21 @@ export function computeSeriesCompletionMap(
       } else {
         entry.unreadCount += 1;
       }
-      if (!isAnnual && !isNaN(num) && !entry.ownedIssueNumbers.includes(num)) {
+      if (isAnnual) {
+        entry.annualCount += 1;
+        entry.ownedAnnualCount += 1;
+        if (isYearDesignatedAnnual(c)) {
+          entry.yearDesignatedAnnualCount += 1;
+        } else {
+          const annNum = extractAnnualNumber(c);
+          if (annNum !== null && annNum > 0 && !entry.ownedAnnualNumbers.includes(annNum)) {
+            entry.ownedAnnualNumbers.push(annNum);
+          }
+        }
+      } else if (isSpecialNonPositive) {
+        entry.specialIssueCount += 1;
+        entry.ownedSpecialIssueCount += 1;
+      } else if (!isNaN(num) && !entry.ownedIssueNumbers.includes(num)) {
         entry.ownedIssueNumbers.push(num);
       }
     }
@@ -187,17 +261,53 @@ export function computeSeriesCompletionMap(
 
     entry.ownedIssueNumbers.sort((a, b) => a - b);
     entry.wishlistIssueNumbers.sort((a, b) => a - b);
+    entry.ownedAnnualNumbers.sort((a, b) => a - b);
+    entry.wishlistAnnualNumbers.sort((a, b) => a - b);
 
+    const maxOwnedRegular = entry.ownedIssueNumbers.length > 0 ? entry.ownedIssueNumbers[entry.ownedIssueNumbers.length - 1] : 0;
+    const maxWishlistRegular = entry.wishlistIssueNumbers.length > 0 ? entry.wishlistIssueNumbers[entry.wishlistIssueNumbers.length - 1] : 0;
+    const maxRegular = Math.max(maxOwnedRegular, maxWishlistRegular);
     const missingCap = knownTotal > 0 ? knownTotal : effectiveTotal;
-    if (missingCap > 0) {
+    const regularTotalIssues =
+      entry.knownRegularIssues !== undefined
+        ? Math.max(maxRegular, entry.knownRegularIssues)
+        : missingCap > 0
+        ? Math.max(maxRegular, missingCap - entry.annualCount - entry.specialIssueCount)
+        : maxRegular;
+    entry.regularTotalIssues = regularTotalIssues;
+
+    if (regularTotalIssues > 0) {
       const ownedSet = new Set(entry.ownedIssueNumbers);
       const missing: number[] = [];
-      for (let i = 1; i <= Math.min(missingCap, 300); i++) {
+      for (let i = 1; i <= Math.min(regularTotalIssues, 300); i++) {
         if (!ownedSet.has(i)) {
           missing.push(i);
         }
       }
       entry.missingIssueNumbers = missing;
+    }
+
+    // Track sequential Annuals (#1..N), accounting for any year-designated Annuals already in the series
+    const maxOwnedAnn = entry.ownedAnnualNumbers.length > 0 ? entry.ownedAnnualNumbers[entry.ownedAnnualNumbers.length - 1] : 0;
+    const maxWishlistAnn = entry.wishlistAnnualNumbers.length > 0 ? entry.wishlistAnnualNumbers[entry.wishlistAnnualNumbers.length - 1] : 0;
+    const maxKnownAnn = Math.max(maxOwnedAnn, maxWishlistAnn);
+    const publishedAnnualTarget =
+      entry.knownAnnualIssues !== undefined ? entry.knownAnnualIssues : entry.annualCount;
+    const sequentialAnnualCap =
+      publishedAnnualTarget > 0
+        ? Math.max(maxKnownAnn, Math.max(0, publishedAnnualTarget - entry.yearDesignatedAnnualCount))
+        : maxKnownAnn;
+    entry.sequentialAnnualTotal = sequentialAnnualCap;
+
+    if (sequentialAnnualCap > 0) {
+      const ownedAnnSet = new Set(entry.ownedAnnualNumbers);
+      const missingAnns: number[] = [];
+      for (let i = 1; i <= Math.min(sequentialAnnualCap, 100); i++) {
+        if (!ownedAnnSet.has(i)) {
+          missingAnns.push(i);
+        }
+      }
+      entry.missingAnnualNumbers = missingAnns;
     }
   });
 

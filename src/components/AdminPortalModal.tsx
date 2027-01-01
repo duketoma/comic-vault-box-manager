@@ -67,10 +67,13 @@ interface MergedSeriesEntry {
   seriesName: string;
   volume: string;
   issueCount: number;
+  regularIssueCount?: number;
+  annualIssueCount?: number;
   status: SeriesStatus;
   isMissing: boolean;
   catalogCount: number;
   ownedCount: number;
+  annualCatalogCount: number;
   highestIssue: number;
   updatedAt?: string;
 }
@@ -155,6 +158,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
   const [editSeriesName, setEditSeriesName] = useState('');
   const [editSeriesVolume, setEditSeriesVolume] = useState('');
   const [editSeriesIssueCount, setEditSeriesIssueCount] = useState<number>(0);
+  const [editSeriesAnnualCount, setEditSeriesAnnualCount] = useState<number>(0);
   const [editSeriesStatus, setEditSeriesStatus] = useState<SeriesStatus>('Completed');
   const [editSeriesOriginalKey, setEditSeriesOriginalKey] = useState<string | null>(null);
   const [editSeriesOriginalName, setEditSeriesOriginalName] = useState('');
@@ -254,10 +258,19 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
         seriesName: sName,
         volume: vol,
         issueCount: Math.max(0, Number(st.issueCount) || 0),
+        regularIssueCount:
+          st.regularIssueCount !== undefined && st.regularIssueCount !== null
+            ? Math.max(0, Number(st.regularIssueCount) || 0)
+            : undefined,
+        annualIssueCount:
+          st.annualIssueCount !== undefined && st.annualIssueCount !== null
+            ? Math.max(0, Number(st.annualIssueCount) || 0)
+            : undefined,
         status: st.status === 'Ongoing' ? 'Ongoing' : 'Completed',
         isMissing: false,
         catalogCount: 0,
         ownedCount: 0,
+        annualCatalogCount: 0,
         highestIssue: 0,
         updatedAt: st.updatedAt,
       };
@@ -284,6 +297,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
           isMissing: true,
           catalogCount: 0,
           ownedCount: 0,
+          annualCatalogCount: 0,
           highestIssue: 0,
         };
         map.set(exactKey, entry);
@@ -293,7 +307,9 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
       if (c.readingStatus !== 'Wishlist') {
         entry.ownedCount += 1;
       }
-      if (!isAnnualComic(c)) {
+      if (isAnnualComic(c)) {
+        entry.annualCatalogCount += 1;
+      } else {
         const parsed = parseIntegerIssueNumber(c.issueNumber);
         if (!Number.isNaN(parsed) && parsed > entry.highestIssue) {
           entry.highestIssue = parsed;
@@ -368,7 +384,17 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     setEditSeriesPublisher(entry.publisher);
     setEditSeriesName(entry.seriesName);
     setEditSeriesVolume(entry.volume);
-    setEditSeriesIssueCount(entry.isMissing ? Math.max(entry.highestIssue, entry.catalogCount) : entry.issueCount);
+    if (entry.regularIssueCount !== undefined) {
+      setEditSeriesIssueCount(entry.regularIssueCount);
+      setEditSeriesAnnualCount(entry.annualIssueCount ?? 0);
+    } else if (entry.isMissing) {
+      setEditSeriesIssueCount(Math.max(entry.highestIssue, Math.max(0, entry.catalogCount - entry.annualCatalogCount)));
+      setEditSeriesAnnualCount(entry.annualCatalogCount);
+    } else {
+      const inferredAnnuals = Math.min(entry.issueCount, entry.annualCatalogCount);
+      setEditSeriesAnnualCount(inferredAnnuals);
+      setEditSeriesIssueCount(Math.max(0, entry.issueCount - inferredAnnuals));
+    }
     setEditSeriesStatus(entry.isMissing ? 'Ongoing' : entry.status);
     setEditSeriesOriginalKey(entry.isMissing ? null : entry.key);
     setEditSeriesOriginalName(entry.seriesName);
@@ -386,6 +412,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     setEditSeriesName('');
     setEditSeriesVolume('1');
     setEditSeriesIssueCount(1);
+    setEditSeriesAnnualCount(0);
     setEditSeriesStatus('Ongoing');
     setEditSeriesOriginalKey(null);
     setEditSeriesOriginalName('');
@@ -529,7 +556,9 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     const cleanPublisher = editSeriesPublisher.trim() || 'Unknown Publisher';
     const cleanSeriesName = editSeriesName.trim();
     const cleanVolume = editSeriesVolume.trim();
-    const cleanCount = Math.max(0, Math.floor(Number(editSeriesIssueCount) || 0));
+    const cleanRegularCount = Math.max(0, Math.floor(Number(editSeriesIssueCount) || 0));
+    const cleanAnnualCount = Math.max(0, Math.floor(Number(editSeriesAnnualCount) || 0));
+    const cleanTotalCount = cleanRegularCount + cleanAnnualCount;
 
     if (!cleanSeriesName) {
       setFeedbackMessage({ type: 'error', text: 'Series name is required.' });
@@ -553,7 +582,9 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
           publisher: cleanPublisher,
           seriesName: cleanSeriesName,
           volume: cleanVolume,
-          issueCount: cleanCount,
+          issueCount: cleanTotalCount,
+          regularIssueCount: cleanRegularCount,
+          annualIssueCount: cleanAnnualCount,
           status: editSeriesStatus,
           originalSeriesName: editSeriesOriginalName || undefined,
           originalVolume: editSeriesOriginalVolume,
@@ -564,7 +595,9 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
           publisher: cleanPublisher,
           seriesName: cleanSeriesName,
           volume: cleanVolume,
-          issueCount: cleanCount,
+          issueCount: cleanTotalCount,
+          regularIssueCount: cleanRegularCount,
+          annualIssueCount: cleanAnnualCount,
           status: editSeriesStatus,
           updatedAt: new Date().toISOString(),
         };
@@ -575,7 +608,9 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
           publisher: cleanPublisher,
           seriesName: cleanSeriesName,
           volume: cleanVolume,
-          issueCount: cleanCount,
+          issueCount: cleanTotalCount,
+          regularIssueCount: cleanRegularCount,
+          annualIssueCount: cleanAnnualCount,
           status: editSeriesStatus,
           updatedAt: new Date().toISOString(),
         };
@@ -620,7 +655,11 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
       setAlsoUpdateMatchingComics(false);
       setFeedbackMessage({
         type: 'success',
-        text: `Saved "${cleanSeriesName}" (${cleanCount} issues, ${editSeriesStatus})${
+        text: `Saved "${cleanSeriesName}" (${
+          cleanAnnualCount > 0
+            ? `${cleanRegularCount} regular + ${cleanAnnualCount} annual${cleanAnnualCount === 1 ? '' : 's'} = ${cleanTotalCount} total`
+            : `${cleanTotalCount} issues`
+        }, ${editSeriesStatus})${
           comicsUpdated > 0 ? ` and updated ${comicsUpdated} comic${comicsUpdated === 1 ? '' : 's'}` : ''
         }.`,
       });
@@ -1074,7 +1113,11 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                             {entry.seriesName}
                             {entry.volume ? ` (Vol. ${entry.volume})` : ''}
                             {' — '}
-                            {entry.isMissing ? 'Missing Total' : `${entry.issueCount} issues • ${entry.status}`}
+                            {entry.isMissing
+                              ? 'Missing Total'
+                              : entry.regularIssueCount !== undefined && (entry.annualIssueCount ?? 0) > 0
+                              ? `${entry.regularIssueCount} reg + ${entry.annualIssueCount} ann (${entry.issueCount}) • ${entry.status}`
+                              : `${entry.issueCount} issues • ${entry.status}`}
                           </option>
                         ))}
                       </select>
@@ -1179,6 +1222,11 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                               <>
                                 <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
                                   {entry.issueCount}
+                                  {entry.regularIssueCount !== undefined && (entry.annualIssueCount ?? 0) > 0 && (
+                                    <span className="text-[10px] font-semibold text-violet-600 dark:text-violet-400 ml-1">
+                                      ({entry.regularIssueCount}+{entry.annualIssueCount}A)
+                                    </span>
+                                  )}
                                 </span>
                                 <span
                                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -1310,13 +1358,13 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                             </label>
                           )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label
                               htmlFor="admin-series-issue-count"
                               className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1"
                             >
-                              Total Printed Issues
+                              Regular Issues
                             </label>
                             <div className="flex items-center gap-1.5">
                               <input
@@ -1331,18 +1379,46 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setEditSeriesIssueCount((prev) => prev + 1)}
-                                className="px-2.5 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
-                                title="Increment by 1"
+                                className="px-2 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
+                                title="Increment regular issues by 1"
                               >
                                 +1
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setEditSeriesIssueCount((prev) => prev + 5)}
-                                className="px-2.5 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
-                                title="Increment by 5"
+                                className="px-2 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
+                                title="Increment regular issues by 5"
                               >
                                 +5
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="admin-series-annual-count"
+                              className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1"
+                            >
+                              Annuals
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                id="admin-series-annual-count"
+                                data-testid="admin-series-annual-count"
+                                type="number"
+                                min={0}
+                                value={editSeriesAnnualCount}
+                                onChange={(e) => setEditSeriesAnnualCount(Math.max(0, Number(e.target.value) || 0))}
+                                className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-extrabold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setEditSeriesAnnualCount((prev) => prev + 1)}
+                                className="px-2 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
+                                title="Increment annuals by 1"
+                              >
+                                +1
                               </button>
                             </div>
                           </div>
@@ -1365,6 +1441,19 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                               <option value="Completed">Completed</option>
                             </select>
                           </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] px-3 py-2 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/60 text-slate-700 dark:text-slate-300">
+                          <span>
+                            Combined Total Published:{' '}
+                            <strong className="text-indigo-700 dark:text-indigo-300">
+                              {Math.max(0, Number(editSeriesIssueCount) || 0) + Math.max(0, Number(editSeriesAnnualCount) || 0)}
+                            </strong>
+                            {' '}({Math.max(0, Number(editSeriesIssueCount) || 0)} regular
+                            {Math.max(0, Number(editSeriesAnnualCount) || 0) > 0
+                              ? ` + ${Math.max(0, Number(editSeriesAnnualCount) || 0)} annual${Math.max(0, Number(editSeriesAnnualCount) || 0) === 1 ? '' : 's'}`
+                              : ''})
+                          </span>
                         </div>
                       </div>
 

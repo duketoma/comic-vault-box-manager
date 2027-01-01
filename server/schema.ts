@@ -138,6 +138,8 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
     series_name TEXT NOT NULL,
     volume TEXT NOT NULL DEFAULT '',
     issue_count INTEGER NOT NULL DEFAULT 0 CHECK (issue_count >= 0),
+    regular_issue_count INTEGER CHECK (regular_issue_count IS NULL OR regular_issue_count >= 0),
+    annual_issue_count INTEGER CHECK (annual_issue_count IS NULL OR annual_issue_count >= 0),
     status TEXT NOT NULL DEFAULT 'Completed',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -145,6 +147,8 @@ export const POSTGRES_INIT_SCHEMA_SQL = `
   );
 
   ALTER TABLE series_issue_totals ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'Completed';
+  ALTER TABLE series_issue_totals ADD COLUMN IF NOT EXISTS regular_issue_count INTEGER;
+  ALTER TABLE series_issue_totals ADD COLUMN IF NOT EXISTS annual_issue_count INTEGER;
 
   CREATE INDEX IF NOT EXISTS idx_series_issue_totals_series_name ON series_issue_totals (series_name);
   CREATE INDEX IF NOT EXISTS idx_series_issue_totals_publisher ON series_issue_totals (publisher);
@@ -343,6 +347,8 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
       `  series_name TEXT NOT NULL,`,
       `  volume TEXT NOT NULL DEFAULT '',`,
       `  issue_count INTEGER NOT NULL DEFAULT 0,`,
+      `  regular_issue_count INTEGER,`,
+      `  annual_issue_count INTEGER,`,
       `  status TEXT NOT NULL DEFAULT 'Completed',`,
       `  created_at TEXT DEFAULT CURRENT_TIMESTAMP,`,
       `  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,`,
@@ -421,6 +427,8 @@ export function getExportDdlSql(dialect: 'sqlite' | 'postgres'): string {
     `  series_name VARCHAR(500) NOT NULL,`,
     `  volume VARCHAR(100) NOT NULL DEFAULT '',`,
     `  issue_count INT NOT NULL DEFAULT 0,`,
+    `  regular_issue_count INT,`,
+    `  annual_issue_count INT,`,
     `  status VARCHAR(20) NOT NULL DEFAULT 'Completed',`,
     `  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,`,
     `  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,`,

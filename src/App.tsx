@@ -1258,6 +1258,7 @@ export default function App() {
                   setCatalogFilters((prev) => ({ ...prev, selectedSeries: series }))
                 }
                 onOpenGenerateWishlist={handleOpenGenerateWishlistModal}
+                onAddComic={handleAddComic}
                 isLoading={isLoadingCollection}
                 uiStylePrefs={uiStylePrefs}
                 publisherProfiles={publishers}

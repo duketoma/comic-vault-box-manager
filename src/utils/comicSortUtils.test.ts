@@ -341,4 +341,85 @@ assert.deepStrictEqual(
 );
 console.log('✓ Canonical event ordering and release-date fallback verified');
 
+// -------------------------------------------------------------
+// Test 10: separateAnnuals works for Chronological Release Date (asc & desc)
+// -------------------------------------------------------------
+const xf1 = createMockComic({
+  id: 'xf-1',
+  title: 'X-Factor',
+  seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+  issueNumber: '1',
+  publicationYear: 1986,
+  publicationMonth: 'February',
+});
+const xfAnn1 = createMockComic({
+  id: 'xf-ann-1',
+  title: 'X-Factor Annual',
+  seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+  issueNumber: '1',
+  publicationYear: 1986,
+  publicationMonth: 'July',
+});
+const xf10 = createMockComic({
+  id: 'xf-10',
+  title: 'X-Factor',
+  seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+  issueNumber: '10',
+  publicationYear: 1986,
+  publicationMonth: 'November',
+});
+const xfAnn2 = createMockComic({
+  id: 'xf-ann-2',
+  title: 'X-Factor Annual',
+  seriesName: 'X-Factor (Vol. 1) (1985 - 1998)',
+  issueNumber: '2',
+  publicationYear: 1987,
+  publicationMonth: 'June',
+});
+
+const xfMix = [xfAnn2, xf10, xfAnn1, xf1];
+
+const xfChronoSeparateAsc = sortComicsMultiSort(xfMix, {
+  criteria: [
+    { id: 'crit-year', field: 'publicationYear', direction: 'asc' },
+    { id: 'crit-series', field: 'seriesName', direction: 'asc' },
+    { id: 'crit-issue', field: 'issueNumber', direction: 'asc' },
+  ],
+  separateAnnuals: true,
+});
+assert.deepStrictEqual(
+  xfChronoSeparateAsc.map((c) => c.id),
+  ['xf-1', 'xf-10', 'xf-ann-1', 'xf-ann-2'],
+  'Chronological asc with separateAnnuals=true keeps Annuals grouped after regular issues'
+);
+
+const xfChronoSeparateDesc = sortComicsMultiSort(xfMix, {
+  criteria: [
+    { id: 'crit-year', field: 'publicationYear', direction: 'desc' },
+    { id: 'crit-series', field: 'seriesName', direction: 'asc' },
+    { id: 'crit-issue', field: 'issueNumber', direction: 'asc' },
+  ],
+  separateAnnuals: true,
+});
+assert.deepStrictEqual(
+  xfChronoSeparateDesc.map((c) => c.id),
+  ['xf-10', 'xf-1', 'xf-ann-2', 'xf-ann-1'],
+  'Chronological desc with separateAnnuals=true keeps Annuals grouped after regular issues'
+);
+
+const xfChronoInterleaved = sortComicsMultiSort(xfMix, {
+  criteria: [
+    { id: 'crit-year', field: 'publicationYear', direction: 'asc' },
+    { id: 'crit-series', field: 'seriesName', direction: 'asc' },
+    { id: 'crit-issue', field: 'issueNumber', direction: 'asc' },
+  ],
+  separateAnnuals: false,
+});
+assert.deepStrictEqual(
+  xfChronoInterleaved.map((c) => c.id),
+  ['xf-1', 'xf-ann-1', 'xf-10', 'xf-ann-2'],
+  'Chronological asc with separateAnnuals=false interleaves Annuals by release date'
+);
+console.log('✓ separateAnnuals respected in Chronological Release Date sort (asc, desc, interleaved)');
+
 console.log('\nALL COMIC SORTING & DATE TESTS PASSED SUCCESSFULLY! 🚀');

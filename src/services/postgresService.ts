@@ -267,6 +267,8 @@ export async function updateSeriesTotal(
     seriesName: string;
     volume?: string;
     issueCount: number;
+    regularIssueCount?: number;
+    annualIssueCount?: number;
     status?: 'Ongoing' | 'Completed';
     originalSeriesName?: string;
     originalVolume?: string;
