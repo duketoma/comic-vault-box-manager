@@ -19,6 +19,7 @@ import {
   getStorageBoxPreset,
 } from '../utils/boxUtils';
 import { sortComicsByBoxOrder } from '../utils/comicSortUtils';
+import { readSanitizedNumericInput } from '../utils/numericInput';
 import { buildEventOrderLookup } from '../utils/eventUtils';
 import { fetchBoxComics } from '../services/postgresService';
 import { 
@@ -1352,7 +1353,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                   required
                   value={modalBoxCapacity || ''}
                   onChange={(e) => {
-                    const raw = e.target.value;
+                    const raw = readSanitizedNumericInput(e);
                     if (raw === '') {
                       setModalBoxCapacity(0);
                       return;

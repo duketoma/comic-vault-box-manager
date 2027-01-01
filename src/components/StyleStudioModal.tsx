@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { motion } from 'motion/react';
 import { ComicBook } from '../types';
 import {
@@ -78,6 +79,8 @@ export const StyleStudioModal: React.FC<StyleStudioModalProps> = ({
     [demoComic]
   );
 
+  const backdropClose = useBackdropClose(onClose);
+
   if (!isOpen) return null;
 
   const handleSelectSkin = (skin: UiThemeSkin) => {
@@ -110,9 +113,7 @@ export const StyleStudioModal: React.FC<StyleStudioModalProps> = ({
 
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropClose}
       className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-4xl 2xl:max-w-5xl 4xl:max-w-6xl rounded-2xl shadow-2xl overflow-hidden my-6 text-slate-900 dark:text-slate-100 flex flex-col max-h-[92vh]">

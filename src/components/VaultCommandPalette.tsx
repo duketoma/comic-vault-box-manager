@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { ComicBook, StorageBox } from '../types';
 import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import { UI_THEME_SKINS, UiThemeSkin } from '../utils/uiThemeConfig';
@@ -305,6 +306,8 @@ export const VaultCommandPalette: React.FC<VaultCommandPaletteProps> = ({
     setActiveIndex(0);
   }, [query]);
 
+  const backdropClose = useBackdropClose(onClose);
+
   if (!isOpen) return null;
 
   const safeIdx = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0;
@@ -323,9 +326,7 @@ export const VaultCommandPalette: React.FC<VaultCommandPaletteProps> = ({
   return (
     <div
       data-testid="vault-command-palette"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropClose}
       className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-start justify-center pt-[10vh] px-3 sm:px-4"
     >
       <div

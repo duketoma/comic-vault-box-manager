@@ -12,6 +12,7 @@ import {
   projectSeriesAnnualDate,
   buildMissingWishlistComic,
 } from '../utils/seriesDateProjection';
+import { readSanitizedNumericInput } from '../utils/numericInput';
 
 interface GenerateSeriesWishlistModalProps {
   isOpen: boolean;
@@ -451,7 +452,10 @@ export const GenerateSeriesWishlistModal: React.FC<GenerateSeriesWishlistModalPr
                 min={1}
                 max={500}
                 value={customRegularIssues}
-                onChange={(e) => setCustomRegularIssues(e.target.value === '' ? '' : Number(e.target.value))}
+                onChange={(e) => {
+                  const cleaned = readSanitizedNumericInput(e);
+                  setCustomRegularIssues(cleaned === '' ? '' : Number(cleaned));
+                }}
                 className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-bold focus:outline-none focus:border-indigo-500"
                 placeholder="e.g. 149"
               />
@@ -466,7 +470,10 @@ export const GenerateSeriesWishlistModal: React.FC<GenerateSeriesWishlistModalPr
                 min={0}
                 max={100}
                 value={customAnnualIssues}
-                onChange={(e) => setCustomAnnualIssues(e.target.value === '' ? '' : Number(e.target.value))}
+                onChange={(e) => {
+                  const cleaned = readSanitizedNumericInput(e);
+                  setCustomAnnualIssues(cleaned === '' ? '' : Number(cleaned));
+                }}
                 className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-bold focus:outline-none focus:border-indigo-500"
                 placeholder="e.g. 9"
               />

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
+import { readSanitizedNumericInput } from '../utils/numericInput';
 import { Bookmark, Calendar, Info, PlusCircle, X } from 'lucide-react';
 import { ComicBook, SeriesIssueTotal } from '../types';
 import { MONTH_NAMES } from '../utils/dateUtils';
@@ -121,6 +123,8 @@ export const AddMissingIssueModal: React.FC<AddMissingIssueModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const backdropClose = useBackdropClose(onClose);
+
   if (!isOpen || issueNumber === null) return null;
 
   const parsedYear = Number(publicationYear);
@@ -161,9 +165,7 @@ export const AddMissingIssueModal: React.FC<AddMissingIssueModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-missing-issue-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropClose}
     >
       <form
         onSubmit={handleSubmit}
@@ -313,7 +315,7 @@ export const AddMissingIssueModal: React.FC<AddMissingIssueModalProps> = ({
                   min={1900}
                   max={2100}
                   value={publicationYear}
-                  onChange={(e) => setPublicationYear(e.target.value)}
+                  onChange={(e) => setPublicationYear(readSanitizedNumericInput(e))}
                   className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   required
                 />

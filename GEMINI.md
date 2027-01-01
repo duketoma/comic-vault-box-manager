@@ -1,5 +1,11 @@
 # Comic Vault Box Manager — Development Guidelines
 
+## Collaboration & Co-Developer Mindset
+0. **Act as a Thoughtful Co-Developer (Pushback & Design Review)**:
+   - Treat the user as a collaborator, not just a ticket issuer. Before implementing a requested change, actively evaluate whether it makes strong architectural, UX/usability, performance, and maintainability sense for the app.
+   - Give direct, constructive pushback whenever a suggestion has trade-offs, edge cases, usability pitfalls, unnecessary complexity, or conflicts with existing patterns/invariants.
+   - Proactively propose and discuss better alternatives (with clear reasoning and trade-offs) whenever you see a cleaner, simpler, or more user-friendly way to solve the underlying goal—and align with the user before proceeding on contested or high-impact changes.
+
 ## UI Performance & Large Collection Rendering
 1. **Bounded Progressive Rendering (Infinite Scroll / Batching)**:
    - Views displaying the comic collection (`CollectionCatalog`, `BoxManager`, etc.) must never render the entire collection into the DOM all at once.
@@ -35,8 +41,8 @@
    - Gracefully trap `NotReadableError` to warn the user when another application (such as the native Windows Camera app) holds an exclusive hardware lock on the device.
 
 ## Cover Processing & Imaging Invariants
-6. **Zero-Cost Client-Side Imaging & OCR**:
-   - Cover scanning and image enhancement must execute entirely on the client (e.g., via `tesseract.js` and HTML5 Canvas perspective homography warping/deskewing). Do not introduce third-party cloud AI vision dependencies with per-request running costs.
+6. **Low-Cost Client-Side Imaging & OCR**:
+   - Prefer executing cover scanning, OCR, and image enhancement on the client (e.g., via `tesseract.js` and HTML5 Canvas perspective homography warping/deskewing) to keep cloud and AI usage low. Avoid introducing unnecessary per-request third-party cloud AI vision dependencies unless explicitly justified.
    - Imaging and perspective-cropping workflows must be accessible from both the new comic addition modal and existing comic details (`ComicDetailModal`), supporting both Front Cover (`coverImage`) and Full Wraparound Art (`coverImageFull`) targets.
    - Local `.webp` and Google Drive filename matchers (`src/utils/imageUtils.ts`, `server/services/webpMasterUploadPipeline.ts`) must account for Windows-illegal filename characters (`:`, `?`, `/`, `\`, `*`, `"`, `<`, `>`, `|`) that are stripped or replaced with spaces/hyphens on disk, as well as Omnibus titles containing `Vol. N` where the database record defaults to `volume: 1`.
 
@@ -110,6 +116,7 @@
    - **Personal High-Quality Overrides (`users/{uid}/comics`)**: High-resolution personal covers (such as the Admin's Google Drive URLs or VIP uploads in `covers/users/{uid}/`) must be stored in `coverImageOverride` and `coverImageFullOverride`.
    - **Effective Cover Resolution**: Both server (`docToComic`) and client components must resolve effective display covers via `coverImage = coverImageOverride || masterCoverImage` while also exposing `masterCoverImage` and `coverImageOverride` so users can inspect cover provenance and revert to the Master `.webp` cover in one click.
    - **Zero-Read Catalog Snapshot**: Bulk catalog browsing and initial hydration read from `catalog/master_catalog_snapshot.json` in Firebase Cloud Storage and delta-sync via `updatedAt > lastSyncAt` to preserve Firestore daily read quotas.
+   - **Low-Cost Firebase & Free-Tier Stewardship**: Design features to stay comfortably within Cloud Firestore and Firebase Cloud Storage free-tier bounds so normal usage avoids recurring monthly storage fees, while treating occasional modest overages as acceptable rather than blocking core functionality. Prefer local disk, IndexedDB, or personal Google Drive for large binary files (e.g., multi-page `.cbz` e-comics) so Firebase Storage remains lean.
 
 17. **Cloud Auth Hydration, Firebase Storage Rules & Canonical Asset Invariants**:
    - **Post-Auth Re-Hydration (`App.tsx`)**: In Cloud Functions (`K_SERVICE` / `FUNCTION_TARGET`), `optionalAuth` returns `401` until a Firebase Auth ID token is attached. Any client-side initial hydration fetch targeting an `optionalAuth`-protected `/api/*` endpoint (e.g., `loadCollection()`, `fetchPublishers()`) MUST be re-triggered in the `firebaseUser?.uid` restoration `useEffect`, not only on initial mount.

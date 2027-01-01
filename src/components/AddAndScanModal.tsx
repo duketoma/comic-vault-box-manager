@@ -18,6 +18,7 @@ import { extractDriveFileId, getComicCoverUrl, handleImageError } from '../utils
 import { sortBoxes } from '../utils/boxUtils';
 import { MONTH_NAMES, formatIsoComicDate } from '../utils/dateUtils';
 import { formatComicFullTitle } from '../utils/comicSortUtils';
+import { readSanitizedNumericInput } from '../utils/numericInput';
 import {
   buildMasterSeriesIndex,
   buildUserComicFromMaster,
@@ -111,9 +112,9 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
   const [issueNumber, setIssueNumber] = useState('1');
   const [volume, setVolume] = useState('');
   const [event, setEvent] = useState('');
-  const [copiesOwned, setCopiesOwned] = useState<number>(1);
+  const [copiesOwned, setCopiesOwned] = useState<string>('1');
   const [publisher, setPublisher] = useState('Marvel Comics');
-  const [publicationYear, setPublicationYear] = useState<number>(new Date().getFullYear());
+  const [publicationYear, setPublicationYear] = useState<string>(String(new Date().getFullYear()));
   const [publicationMonth, setPublicationMonth] = useState<string>('');
   const [genre, setGenre] = useState('Superhero');
   const [writer, setWriter] = useState('');
@@ -121,7 +122,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
   const [coverArtist, setCoverArtist] = useState('');
   const [coverImage, setCoverImage] = useState('NoImage.webp');
   const [format, setFormat] = useState<ComicFormat>('Single Issue');
-  const [sizeThickness, setSizeThickness] = useState<number>(1.0);
+  const [sizeThickness, setSizeThickness] = useState<string>('1');
   const [currentBoxId, setCurrentBoxId] = useState<number>(1);
   const [readingStatus, setReadingStatus] = useState<ReadingStatus>('Unread');
   const [condition, setCondition] = useState<ComicCondition>('Near Mint');
@@ -217,7 +218,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     setIssueNumber(String(mc.issueNumber || '1'));
     setVolume(mc.volume || '');
     setPublisher(mc.publisher || 'Marvel Comics');
-    setPublicationYear(mc.publicationYear || new Date().getFullYear());
+    setPublicationYear(String(mc.publicationYear || new Date().getFullYear()));
     setPublicationMonth(mc.publicationMonth || '');
     setGenre(mc.genre || '');
     setEvent(mc.event || '');
@@ -225,7 +226,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     setArtist(mc.artist || '');
     setCoverArtist(mc.coverArtist || '');
     setFormat(mc.format || 'Single Issue');
-    setSizeThickness(mc.sizeThickness ?? 1.0);
+    setSizeThickness(String(mc.sizeThickness ?? 1.0));
     setCoverImage(mc.coverImage || 'NoImage.webp');
     if (!estimatedValue && mc.estimatedValue != null && Number.isFinite(Number(mc.estimatedValue))) {
       setEstimatedValue(String(mc.estimatedValue));
@@ -284,7 +285,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     setFormat(newFmt);
     const defaultThickness = FORMAT_DEFAULT_THICKNESS[newFmt];
     if (defaultThickness !== undefined) {
-      setSizeThickness(defaultThickness);
+      setSizeThickness(String(defaultThickness));
     }
   };
 
@@ -358,10 +359,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       artist: artist.trim() || duplicateMatch.artist,
       coverArtist: coverArtist.trim() || duplicateMatch.coverArtist,
       publisher: publisher.trim() || duplicateMatch.publisher,
-      publicationYear: publicationYear || duplicateMatch.publicationYear,
+      publicationYear: Number(publicationYear) || duplicateMatch.publicationYear,
       publicationMonth: publicationMonth.trim() || duplicateMatch.publicationMonth,
       publicationDate: formatIsoComicDate(
-        publicationYear || duplicateMatch.publicationYear,
+        Number(publicationYear) || duplicateMatch.publicationYear,
         publicationMonth.trim() || duplicateMatch.publicationMonth,
         duplicateMatch.publicationDate
       ),
@@ -371,7 +372,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       genre: genre.trim() || duplicateMatch.genre,
       copiesOwned: nextCopiesOwned,
       format: format || duplicateMatch.format,
-      sizeThickness: sizeThickness || duplicateMatch.sizeThickness,
+      sizeThickness: Number(sizeThickness) || duplicateMatch.sizeThickness,
       currentBoxId: nextBoxId,
       condition: condition || duplicateMatch.condition,
       readingStatus: nextReadingStatus,
@@ -412,7 +413,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       const userComic = buildUserComicFromMaster(targetMaster, {
         readingStatus,
         currentBoxId,
-        copiesOwned,
+        copiesOwned: readingStatus === 'Wishlist' ? 0 : Math.max(1, Number(copiesOwned) || 1),
         condition,
         purchasePrice: parsedPurchase,
         estimatedValue: parsedEstimated,
@@ -446,7 +447,8 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
     const cleanIssue = issueNumber.trim() || '1';
     const cleanSeries = seriesName.trim();
     const cleanFullTitle = formatComicFullTitle({ title: cleanTitle, issueNumber: cleanIssue, seriesName: cleanSeries });
-    const cleanPubDate = formatIsoComicDate(publicationYear || new Date().getFullYear(), publicationMonth.trim() || undefined);
+    const cleanPubYear = Number(publicationYear) || new Date().getFullYear();
+    const cleanPubDate = formatIsoComicDate(cleanPubYear, publicationMonth.trim() || undefined);
 
     const newComic: ComicBook = {
       id: `c-${Date.now()}`,
@@ -458,7 +460,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
       event: event.trim() || undefined,
       copiesOwned: finalCopies,
       publisher: publisher.trim() || 'Marvel Comics',
-      publicationYear: publicationYear || new Date().getFullYear(),
+      publicationYear: cleanPubYear,
       publicationMonth: publicationMonth.trim() || undefined,
       publicationDate: cleanPubDate,
       genre: genre.trim() || 'Superhero',
@@ -496,7 +498,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
           seriesName: cleanSeries || undefined,
           fullTitle: cleanFullTitle,
           publisher: publisher.trim() || 'Marvel Comics',
-          publicationYear: publicationYear || new Date().getFullYear(),
+          publicationYear: cleanPubYear,
           publicationMonth: publicationMonth.trim() || undefined,
           publicationDate: cleanPubDate,
           genre: genre.trim() || 'Superhero',
@@ -1003,7 +1005,12 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                     type="number"
                     min={readingStatus === 'Wishlist' ? 0 : 1}
                     value={copiesOwned}
-                    onChange={(e) => setCopiesOwned(Math.max(readingStatus === 'Wishlist' ? 0 : 1, Number(e.target.value)))}
+                    onChange={(e) => setCopiesOwned(readSanitizedNumericInput(e))}
+                    onBlur={() =>
+                      setCopiesOwned((prev) =>
+                        String(readingStatus === 'Wishlist' ? 0 : Math.max(1, Math.floor(Number(prev) || 1)))
+                      )
+                    }
                     className="w-full bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 rounded-lg px-3 py-2 text-xs text-amber-900 dark:text-amber-200 font-bold focus:outline-none focus:border-amber-600"
                   />
                 </div>
@@ -1027,7 +1034,12 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                     type="number"
                     disabled={isMasterFieldsLocked}
                     value={publicationYear}
-                    onChange={(e) => setPublicationYear(Number(e.target.value))}
+                    onChange={(e) => setPublicationYear(readSanitizedNumericInput(e))}
+                    onBlur={() => {
+                      if (publicationYear.trim() === '') {
+                        setPublicationYear(String(new Date().getFullYear()));
+                      }
+                    }}
                     className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
@@ -1119,7 +1131,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                     Format & Equivalent Comic Book Size (Thickness Units)
                   </span>
                   <span className="text-xs font-mono font-bold text-slate-900 dark:text-slate-100">
-                    {sizeThickness.toFixed(1)}x Single Issue
+                    {(Number(sizeThickness) || 0).toFixed(1)}x Single Issue
                   </span>
                 </div>
 
@@ -1156,7 +1168,12 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       max="25"
                       disabled={isMasterFieldsLocked}
                       value={sizeThickness}
-                      onChange={(e) => setSizeThickness(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => setSizeThickness(readSanitizedNumericInput(e))}
+                      onBlur={() =>
+                        setSizeThickness((prev) =>
+                          String(Math.min(25, Math.max(0, Number(prev) || 1.0)))
+                        )
+                      }
                       className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:border-slate-800 dark:focus:border-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
@@ -1172,10 +1189,10 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                       const newStatus = e.target.value as ReadingStatus;
                       setReadingStatus(newStatus);
                       if (newStatus === 'Wishlist') {
-                        setCopiesOwned(0);
+                        setCopiesOwned('0');
                         setCurrentBoxId(-1);
                       } else if (readingStatus === 'Wishlist') {
-                        if (copiesOwned === 0) setCopiesOwned(1);
+                        if ((Number(copiesOwned) || 0) === 0) setCopiesOwned('1');
                         if (currentBoxId < 0) setCurrentBoxId(0);
                       }
                     }}
@@ -1216,7 +1233,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                             seriesName: seriesName.trim() || undefined,
                             issueNumber: issueNumber.trim() || '1',
                             volume: volume.trim() || undefined,
-                            publicationYear: publicationYear || undefined,
+                            publicationYear: Number(publicationYear) || undefined,
                             publisher: publisher.trim() || undefined,
                             format,
                             condition,
@@ -1244,7 +1261,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                     step="0.01"
                     value={estimatedValue}
                     onChange={(e) => {
-                      setEstimatedValue(e.target.value);
+                      setEstimatedValue(readSanitizedNumericInput(e));
                       setValueSource('Manual');
                     }}
                     placeholder="450.00"

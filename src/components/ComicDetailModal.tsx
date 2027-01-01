@@ -24,6 +24,8 @@ import { sortBoxes, isPulledComic, pullComicToStaging } from '../utils/boxUtils'
 import { formatPublicationDate, formatIsoComicDate, MONTH_NAMES } from '../utils/dateUtils';
 import { getComicSeriesInfo } from '../utils/seriesUtils';
 import { formatComicFullTitle, isYearDesignatedAnnual } from '../utils/comicSortUtils';
+import { readSanitizedNumericInput } from '../utils/numericInput';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { FullArtShowcaseModal } from './FullArtShowcaseModal';
 const CoverScannerCropper = React.lazy(() => import('./CoverScannerCropper').then(m => ({ default: m.CoverScannerCropper })));
 import { 
@@ -137,7 +139,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   const [publisher, setPublisher] = useState(comic?.publisher || '');
   const [genre, setGenre] = useState(comic?.genre || '');
   const [readingStatus, setReadingStatus] = useState(comic?.readingStatus || 'Unread');
-  const [readCount, setReadCount] = useState<number>(comic?.readCount ?? 0);
+  const [readCount, setReadCount] = useState<string>(String(comic?.readCount ?? 0));
   const [lastReadDate, setLastReadDate] = useState<string>(comic?.lastReadDate || '');
   const [userRating, setUserRating] = useState(comic?.userRating || 0);
   const [boxId, setBoxId] = useState(
@@ -178,10 +180,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
   const [tags, setTags] = useState<string[]>(Array.isArray(comic?.tags) ? [...comic.tags] : []);
   const [newTagInput, setNewTagInput] = useState('');
   const [event, setEvent] = useState(comic?.event || '');
-  const [publicationYear, setPublicationYear] = useState<number>(comic?.publicationYear || 0);
+  const [publicationYear, setPublicationYear] = useState<string>(
+    comic?.publicationYear ? String(comic.publicationYear) : ''
+  );
   const [publicationMonth, setPublicationMonth] = useState<string>(comic?.publicationMonth || '');
   const initialCopies = comic?.readingStatus === 'Wishlist' ? 0 : Math.max(1, Number(comic?.copiesOwned) || 1);
-  const [copiesOwned, setCopiesOwned] = useState(initialCopies);
+  const [copiesOwned, setCopiesOwned] = useState<string>(String(initialCopies));
 
   // Creator Contributions State
   const [contributions, setContributions] = useState<CreatorContribution[]>(() => getInitialContributions(comic));
@@ -205,7 +209,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     setPublisher(comic.publisher || '');
     setGenre(comic.genre || '');
     setReadingStatus(comic.readingStatus || 'Unread');
-    setReadCount(comic.readCount ?? 0);
+    setReadCount(String(comic.readCount ?? 0));
     setLastReadDate(comic.lastReadDate || '');
     setUserRating(comic.userRating || 0);
     setBoxId(
@@ -242,10 +246,10 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     setTags(Array.isArray(comic.tags) ? [...comic.tags] : []);
     setNewTagInput('');
     setEvent(comic.event || '');
-    setPublicationYear(comic.publicationYear || 0);
+    setPublicationYear(comic.publicationYear ? String(comic.publicationYear) : '');
     setPublicationMonth(comic.publicationMonth || '');
     const initialCopies = comic.readingStatus === 'Wishlist' ? 0 : Math.max(1, Number(comic.copiesOwned) || 1);
-    setCopiesOwned(initialCopies);
+    setCopiesOwned(String(initialCopies));
     setContributions(getInitialContributions(comic));
     setNewCreatorName('');
     setNewRoleName('Writer');
@@ -275,6 +279,9 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
     }
     onClose();
   };
+
+  const mainBackdropClose = useBackdropClose(handleModalClose);
+  const cropperBackdropClose = useBackdropClose(() => setCropperTargetField(null));
 
   // Sync state when selected comic changes
   useEffect(() => {
@@ -918,9 +925,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
 
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleModalClose();
-      }}
+      {...mainBackdropClose}
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex justify-center p-2 sm:p-4 overflow-y-auto"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl lg:max-w-3xl 2xl:max-w-4xl 4xl:max-w-5xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
@@ -1312,7 +1317,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
             <div className="relative z-10 flex-1 space-y-2.5 text-center sm:text-left min-w-0 w-full">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:pr-8">
                 <span className="px-2.5 py-0.5 rounded-full bg-white/80 dark:bg-slate-800/90 backdrop-blur-xs text-slate-800 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 text-[11px] font-bold shadow-2xs">
-                  {(isEditing ? publisher : comic.publisher) || 'Unknown Publisher'} • {formatPublicationDate(publicationYear, publicationMonth)}
+                  {(isEditing ? publisher : comic.publisher) || 'Unknown Publisher'} • {formatPublicationDate(Number(publicationYear) || comic.publicationYear, publicationMonth)}
                 </span>
                 {(isEditing ? genre : comic.genre) && (
                   <span className="px-2.5 py-0.5 rounded-full bg-sky-100/90 dark:bg-sky-950/70 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800 text-[11px] font-bold shadow-2xs">
@@ -1392,9 +1397,9 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                 >
                   <BookOpen className="w-3.5 h-3.5" />
                   <span>{readingStatus}</span>
-                  {(isEditing ? readCount : (comic.readCount ?? 0)) > 0 && (
+                  {(isEditing ? (Number(readCount) || 0) : (comic.readCount ?? 0)) > 0 && (
                     <span className="opacity-75 text-[10px] font-semibold">
-                      ({isEditing ? readCount : comic.readCount}×)
+                      ({isEditing ? (Number(readCount) || 0) : comic.readCount}×)
                     </span>
                   )}
                 </span>
@@ -1617,8 +1622,8 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     setBoxId(nextBox);
                     if (nextBox >= 0 && readingStatus === 'Wishlist') {
                       setReadingStatus('Unread');
-                      if (Number(copiesOwned) <= 0) {
-                        setCopiesOwned(1);
+                      if ((Number(copiesOwned) || 0) <= 0) {
+                        setCopiesOwned('1');
                       }
                     }
                   }}
@@ -1654,12 +1659,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     const nextStatus = e.target.value as 'Unread' | 'Reading' | 'Read' | 'Wishlist';
                     setReadingStatus(nextStatus);
                     if (nextStatus === 'Wishlist') {
-                      setCopiesOwned(0);
+                      setCopiesOwned('0');
                       setBoxId(-1);
                     } else {
-                      if (readingStatus === 'Wishlist' || Number(copiesOwned) <= 0 || boxId < 0) {
-                        if (Number(copiesOwned) <= 0) {
-                          setCopiesOwned(1);
+                      if (readingStatus === 'Wishlist' || (Number(copiesOwned) || 0) <= 0 || boxId < 0) {
+                        if ((Number(copiesOwned) || 0) <= 0) {
+                          setCopiesOwned('1');
                         }
                         if (boxId < 0) {
                           setBoxId(0);
@@ -1667,7 +1672,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       }
                       if (nextStatus === 'Read') {
                         if ((Number(readCount) || 0) === 0) {
-                          setReadCount(1);
+                          setReadCount('1');
                         }
                         if (!lastReadDate) {
                           setLastReadDate(new Date().toISOString().split('T')[0]);
@@ -1836,7 +1841,8 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       type="number"
                       min={0}
                       value={readCount}
-                      onChange={(e) => setReadCount(Math.max(0, Number(e.target.value) || 0))}
+                      onChange={(e) => setReadCount(readSanitizedNumericInput(e))}
+                      onBlur={() => setReadCount((prev) => String(Math.max(0, Math.floor(Number(prev) || 0))))}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-semibold"
                     />
                   </div>
@@ -1968,7 +1974,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       type="number"
                       disabled={isMasterLocked}
                       value={publicationYear}
-                      onChange={(e) => setPublicationYear(Number(e.target.value))}
+                      onChange={(e) => setPublicationYear(readSanitizedNumericInput(e))}
+                      onBlur={() => {
+                        if (publicationYear.trim() === '') {
+                          setPublicationYear(comic.publicationYear ? String(comic.publicationYear) : '');
+                        }
+                      }}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
@@ -2444,7 +2455,12 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                     type="number"
                     min={0}
                     value={copiesOwned}
-                    onChange={(e) => setCopiesOwned(Number(e.target.value))}
+                    onChange={(e) => setCopiesOwned(readSanitizedNumericInput(e))}
+                    onBlur={() =>
+                      setCopiesOwned((prev) =>
+                        String(readingStatus === 'Wishlist' ? 0 : Math.max(1, Math.floor(Number(prev) || 1)))
+                      )
+                    }
                     className="w-full h-[30px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-100 font-bold"
                   />
                 </div>
@@ -2463,7 +2479,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                       min="0"
                       placeholder="0.00"
                       value={purchasePrice}
-                      onChange={(e) => setPurchasePrice(e.target.value)}
+                      onChange={(e) => setPurchasePrice(readSanitizedNumericInput(e))}
                       className="w-full h-[30px] pl-5 pr-2 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-100 font-bold"
                     />
                   </div>
@@ -2485,7 +2501,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                         placeholder="0.00"
                         value={estimatedValue}
                         onChange={(e) => {
-                          setEstimatedValue(e.target.value);
+                          setEstimatedValue(readSanitizedNumericInput(e));
                           setValueSource('Manual');
                         }}
                         className="w-full h-[30px] pl-5 pr-2 py-1 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800/80 rounded-lg text-xs text-emerald-700 dark:text-emerald-400 font-bold"
@@ -3013,9 +3029,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
       {/* Perspective Cover Scanner & Cropper Modal Overlay for Existing Comic */}
       {cropperTargetField !== null && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCropperTargetField(null);
-          }}
+          {...cropperBackdropClose}
           className="fixed inset-0 z-60 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-2xl 2xl:max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-auto text-slate-900 dark:text-slate-100">

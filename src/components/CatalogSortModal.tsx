@@ -1,4 +1,5 @@
 import React from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import {
   MultiSortOptions,
   SortCriterion,
@@ -38,6 +39,8 @@ export const CatalogSortModal: React.FC<CatalogSortModalProps> = ({
   options,
   onChange,
 }) => {
+  const backdropClose = useBackdropClose(onClose);
+
   if (!isOpen) return null;
 
   const activePresetId = detectActivePresetId(options);
@@ -146,11 +149,10 @@ export const CatalogSortModal: React.FC<CatalogSortModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200"
-      onClick={onClose}
+      {...backdropClose}
     >
       <div
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden transition-all text-slate-800 dark:text-slate-100"
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40">

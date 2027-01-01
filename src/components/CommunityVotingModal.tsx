@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import {
   X,
   Vote,
@@ -69,6 +70,8 @@ export const CommunityVotingModal: React.FC<CommunityVotingModalProps> = ({
     }
   }, [isOpen, loadProposals]);
 
+  const backdropClose = useBackdropClose(onClose);
+
   if (!isOpen) return null;
 
   const handleVote = async (proposalId: string, currentVote: number | undefined, desiredVote: 1 | -1) => {
@@ -120,9 +123,7 @@ export const CommunityVotingModal: React.FC<CommunityVotingModalProps> = ({
 
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropClose}
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-center p-2 sm:p-4 overflow-y-auto"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-4xl 2xl:max-w-5xl 4xl:max-w-6xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto animate-in fade-in duration-200">

@@ -24,6 +24,8 @@ import {
   Building2,
 } from 'lucide-react';
 import { AdminPublishersPanel } from './AdminPublishersPanel';
+import { readSanitizedNumericInput } from '../utils/numericInput';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import {
   AdminUserSummary,
   CatalogProposal,
@@ -157,8 +159,8 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
   const [editSeriesPublisher, setEditSeriesPublisher] = useState('');
   const [editSeriesName, setEditSeriesName] = useState('');
   const [editSeriesVolume, setEditSeriesVolume] = useState('');
-  const [editSeriesIssueCount, setEditSeriesIssueCount] = useState<number>(0);
-  const [editSeriesAnnualCount, setEditSeriesAnnualCount] = useState<number>(0);
+  const [editSeriesIssueCount, setEditSeriesIssueCount] = useState<string>('0');
+  const [editSeriesAnnualCount, setEditSeriesAnnualCount] = useState<string>('0');
   const [editSeriesStatus, setEditSeriesStatus] = useState<SeriesStatus>('Completed');
   const [editSeriesOriginalKey, setEditSeriesOriginalKey] = useState<string | null>(null);
   const [editSeriesOriginalName, setEditSeriesOriginalName] = useState('');
@@ -385,15 +387,15 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     setEditSeriesName(entry.seriesName);
     setEditSeriesVolume(entry.volume);
     if (entry.regularIssueCount !== undefined) {
-      setEditSeriesIssueCount(entry.regularIssueCount);
-      setEditSeriesAnnualCount(entry.annualIssueCount ?? 0);
+      setEditSeriesIssueCount(String(entry.regularIssueCount));
+      setEditSeriesAnnualCount(String(entry.annualIssueCount ?? 0));
     } else if (entry.isMissing) {
-      setEditSeriesIssueCount(Math.max(entry.highestIssue, Math.max(0, entry.catalogCount - entry.annualCatalogCount)));
-      setEditSeriesAnnualCount(entry.annualCatalogCount);
+      setEditSeriesIssueCount(String(Math.max(entry.highestIssue, Math.max(0, entry.catalogCount - entry.annualCatalogCount))));
+      setEditSeriesAnnualCount(String(entry.annualCatalogCount));
     } else {
       const inferredAnnuals = Math.min(entry.issueCount, entry.annualCatalogCount);
-      setEditSeriesAnnualCount(inferredAnnuals);
-      setEditSeriesIssueCount(Math.max(0, entry.issueCount - inferredAnnuals));
+      setEditSeriesAnnualCount(String(inferredAnnuals));
+      setEditSeriesIssueCount(String(Math.max(0, entry.issueCount - inferredAnnuals)));
     }
     setEditSeriesStatus(entry.isMissing ? 'Ongoing' : entry.status);
     setEditSeriesOriginalKey(entry.isMissing ? null : entry.key);
@@ -411,8 +413,8 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     );
     setEditSeriesName('');
     setEditSeriesVolume('1');
-    setEditSeriesIssueCount(1);
-    setEditSeriesAnnualCount(0);
+    setEditSeriesIssueCount('1');
+    setEditSeriesAnnualCount('0');
     setEditSeriesStatus('Ongoing');
     setEditSeriesOriginalKey(null);
     setEditSeriesOriginalName('');
@@ -487,6 +489,8 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
       return a.roleName.localeCompare(b.roleName);
     });
   }, [creatorTypes, comics]);
+
+  const backdropClose = useBackdropClose(onClose);
 
   if (!isOpen) return null;
 
@@ -795,9 +799,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
 
   return (
     <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropClose}
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex justify-center items-center p-2 sm:p-4 overflow-y-auto"
     >
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-5xl 2xl:max-w-6xl 4xl:max-w-7xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
@@ -1373,12 +1375,13 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                                 type="number"
                                 min={0}
                                 value={editSeriesIssueCount}
-                                onChange={(e) => setEditSeriesIssueCount(Math.max(0, Number(e.target.value) || 0))}
+                                onChange={(e) => setEditSeriesIssueCount(readSanitizedNumericInput(e))}
+                                onBlur={() => setEditSeriesIssueCount((prev) => String(Math.max(0, Math.floor(Number(prev) || 0))))}
                                 className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-extrabold"
                               />
                               <button
                                 type="button"
-                                onClick={() => setEditSeriesIssueCount((prev) => prev + 1)}
+                                onClick={() => setEditSeriesIssueCount((prev) => String(Math.max(0, Math.floor(Number(prev) || 0)) + 1))}
                                 className="px-2 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
                                 title="Increment regular issues by 1"
                               >
@@ -1386,7 +1389,7 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setEditSeriesIssueCount((prev) => prev + 5)}
+                                onClick={() => setEditSeriesIssueCount((prev) => String(Math.max(0, Math.floor(Number(prev) || 0)) + 5))}
                                 className="px-2 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
                                 title="Increment regular issues by 5"
                               >
@@ -1409,12 +1412,13 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                                 type="number"
                                 min={0}
                                 value={editSeriesAnnualCount}
-                                onChange={(e) => setEditSeriesAnnualCount(Math.max(0, Number(e.target.value) || 0))}
+                                onChange={(e) => setEditSeriesAnnualCount(readSanitizedNumericInput(e))}
+                                onBlur={() => setEditSeriesAnnualCount((prev) => String(Math.max(0, Math.floor(Number(prev) || 0))))}
                                 className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-extrabold"
                               />
                               <button
                                 type="button"
-                                onClick={() => setEditSeriesAnnualCount((prev) => prev + 1)}
+                                onClick={() => setEditSeriesAnnualCount((prev) => String(Math.max(0, Math.floor(Number(prev) || 0)) + 1))}
                                 className="px-2 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer shrink-0"
                                 title="Increment annuals by 1"
                               >

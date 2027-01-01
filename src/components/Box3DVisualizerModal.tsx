@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { useBackdropClose } from '../hooks/useBackdropClose';
 import { ComicBook, StorageBox } from '../types';
 import Box3DVisualizer from './Box3DVisualizer';
 import { ComicDetailPanel } from './ComicDetailPanel';
@@ -56,13 +57,13 @@ export const Box3DVisualizerModal: React.FC<Box3DVisualizerModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const backdropClose = useBackdropClose(onClose);
+
   if (!isOpen) return null;
 
   return (
     <div 
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      {...backdropClose}
       className={`fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center safe-top safe-bottom select-none ${
         isFullscreen ? 'p-0' : 'p-0 sm:p-4'
       }`}
