@@ -51,15 +51,15 @@ export function createApp(): express.Express {
 
   app.use('/publisher-logos', express.static(path.join(process.cwd(), 'public', 'publisher-logos')));
 
-  // Public webhook endpoints (no Firebase Auth required)
+  // Public endpoints (no Firebase Auth required — e.g. eBay webhook & <img> WebGL CORS proxy)
   app.use(ebayWebhookRouter);
+  app.use(aiAndProxyRouter);
 
   // Mount modular API routers
   app.use(collectionRouter);
   app.use(challengesRouter);
   app.use(masterCatalogRouter);
   app.use(storageUploadRouter);
-  app.use(aiAndProxyRouter);
   app.use(importsAndExportsRouter);
   app.use(valuationRouter);
   app.use(proposalsRouter);

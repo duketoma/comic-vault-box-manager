@@ -49,9 +49,113 @@ export function resolveCoverImageUrl(coverUrl?: string): string | null {
 }
 
 /**
- * Load a texture from a URL using fetch -> Blob -> createObjectURL.
- * Converting the response to a local blob URL guarantees WebGL accepts it
- * as same-origin, avoiding any browser cache CORS poisoning or canvas tainting.
+ * Concurrency limiter so large 200-comic boxes don't saturate mobile/Android
+ * WebView connection pools when loading 3D cover textures.
+ */
+const MAX_CONCURRENT_TEXTURE_LOADS = 10;
+let activeTextureLoads = 0;
+const textureLoadQueue: Array<() => void> = [];
+
+function acquireTextureSlot(): Promise<void> {
+  if (activeTextureLoads < MAX_CONCURRENT_TEXTURE_LOADS) {
+    activeTextureLoads++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    textureLoadQueue.push(() => {
+      activeTextureLoads++;
+      resolve();
+    });
+  });
+}
+
+function releaseTextureSlot(): void {
+  activeTextureLoads = Math.max(0, activeTextureLoads - 1);
+  const next = textureLoadQueue.shift();
+  if (next) next();
+}
+
+/**
+ * Loads an image directly via HTMLImageElement with crossOrigin="anonymous"
+ * into a Three.js Texture. This uses the browser/Android WebView native image
+ * pipeline and completely avoids CapacitorHttp's patched fetch() blob issues.
+ */
+function loadImageElementAsTexture(src: string, crossOrigin = true): Promise<THREE.Texture> {
+  return new Promise<THREE.Texture>((resolve, reject) => {
+    const img = new Image();
+    if (crossOrigin && !src.startsWith('blob:') && !src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.decoding = 'async';
+
+    let settled = false;
+    const timeout = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(`Image load timeout: ${src}`));
+      }
+    }, 15000);
+
+    img.onload = async () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (!img.naturalWidth || !img.naturalHeight) {
+        reject(new Error(`Empty image dimensions: ${src}`));
+        return;
+      }
+      try {
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => {});
+        }
+      } catch {
+        // Ignore decode rejection if image is already loaded
+      }
+
+      const texture = new THREE.Texture(img);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      // Use LinearFilter without mipmaps: safe for ALL non-power-of-two (NPOT) aspect ratios
+      texture.magFilter = THREE.LinearFilter;
+      texture.minFilter = THREE.LinearFilter;
+      texture.generateMipmaps = false;
+      texture.needsUpdate = true;
+      resolve(texture);
+    };
+
+    img.onerror = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      reject(err instanceof Error ? err : new Error(`Image load error: ${src}`));
+    };
+
+    img.src = src;
+  });
+}
+
+/**
+ * Appends a harmless `cors=1` query parameter to external http(s) URLs so
+ * Chromium / Android WebView doesn't serve a poisoned non-CORS HTTP cache entry
+ * that was previously fetched by a regular <img> tag in the catalog/box view.
+ */
+function withCorsCacheKey(rawUrl: string): string {
+  if (!/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!parsed.searchParams.has('cors')) {
+      parsed.searchParams.set('cors', '1');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+/**
+ * Load a texture from a URL using a 3-tier strategy optimized for both Desktop and Android Capacitor:
+ * 1. Direct HTMLImageElement with crossOrigin="anonymous" + CORS cache-key (avoids poisoned non-CORS cache & CapacitorHttp blob bugs)
+ * 2. Server image proxy (/api/proxy-image) via HTMLImageElement with crossOrigin="anonymous"
+ * 3. fetch -> Blob -> ObjectURL fallback for desktop edge cases
  */
 export async function fetchImageAsTexture(url: string): Promise<THREE.Texture> {
   // Check memory cache first
@@ -65,91 +169,71 @@ export async function fetchImageAsTexture(url: string): Promise<THREE.Texture> {
   }
 
   const loadPromise = (async () => {
+    await acquireTextureSlot();
     let blobUrl: string | null = null;
-    let targetUrl = url;
-
     try {
-      // 1. Try direct CORS fetch
-      const res = await fetch(url, { mode: 'cors' });
-      if (res.ok) {
-        const blob = await res.blob();
-        blobUrl = URL.createObjectURL(blob);
-        targetUrl = blobUrl;
-      } else {
-        // If direct fetch returns non-200, try server proxy
+      let texture: THREE.Texture | null = null;
+
+      // Tier 1: Native HTMLImageElement with CORS + distinct cache key (bypasses poisoned non-CORS <img> cache on Android WebView)
+      try {
+        texture = await loadImageElementAsTexture(withCorsCacheKey(url), true);
+      } catch {
+        // Fall through to proxy / blob fallbacks
+      }
+
+      // Tier 2: Server proxy URL via native HTMLImageElement (handles third-party hosts without CORS headers)
+      if (!texture && !url.startsWith('data:') && !url.startsWith('blob:')) {
         try {
-          const proxyRes = await fetch(buildApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}`));
-          if (proxyRes.ok) {
-            const contentType = proxyRes.headers.get('content-type');
-            if (contentType && contentType.startsWith('image/')) {
-              const blob = await proxyRes.blob();
+          const proxyUrl = buildApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}`);
+          texture = await loadImageElementAsTexture(proxyUrl, true);
+        } catch {
+          // Fall through to fetch->Blob fallback
+        }
+      }
+
+      // Tier 3: fetch -> Blob -> ObjectURL fallback
+      if (!texture) {
+        try {
+          const res = await fetch(url, { mode: 'cors' });
+          if (res.ok) {
+            const blob = await res.blob();
+            if (blob.size > 0) {
               blobUrl = URL.createObjectURL(blob);
-              targetUrl = blobUrl;
+              texture = await loadImageElementAsTexture(blobUrl, false);
             }
           }
         } catch {
-          // Keep targetUrl as url
+          // Let final check throw
         }
       }
-    } catch {
-      // Direct fetch failed (e.g. CORS restriction on external host), try server proxy
-      try {
-        const proxyRes = await fetch(buildApiUrl(`/api/proxy-image?url=${encodeURIComponent(url)}`));
-        if (proxyRes.ok) {
-          const contentType = proxyRes.headers.get('content-type');
-          if (contentType && contentType.startsWith('image/')) {
-            const blob = await proxyRes.blob();
-            blobUrl = URL.createObjectURL(blob);
-            targetUrl = blobUrl;
-          }
-        }
-      } catch {
-        targetUrl = url;
+
+      if (!texture) {
+        throw new Error(`Failed to load 3D texture from ${url}`);
       }
+
+      if (blobUrl) {
+        const revokeTarget = blobUrl;
+        setTimeout(() => {
+          try {
+            URL.revokeObjectURL(revokeTarget);
+          } catch {}
+        }, 10000);
+      }
+
+      textureCache.set(url, texture);
+      texturePromiseCache.delete(url);
+      return texture;
+    } catch (err) {
+      if (blobUrl) {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {}
+      }
+      texturePromiseCache.delete(url);
+      throw err;
+    } finally {
+      releaseTextureSlot();
     }
-
-    // 2. Load into Three.js Texture
-    return new Promise<THREE.Texture>((resolve, reject) => {
-      const loader = new THREE.TextureLoader();
-      if (!targetUrl.startsWith('blob:')) {
-        loader.setCrossOrigin('anonymous');
-      }
-
-      loader.load(
-        targetUrl,
-        (texture) => {
-          texture.colorSpace = THREE.SRGBColorSpace;
-          // Use LinearFilter without mipmaps: safe for ALL non-power-of-two (NPOT) aspect ratios
-          texture.magFilter = THREE.LinearFilter;
-          texture.minFilter = THREE.LinearFilter;
-          texture.generateMipmaps = false;
-          texture.needsUpdate = true;
-
-          if (blobUrl) {
-            // Revoke after a safe delay so WebGL texture upload to GPU is complete
-            setTimeout(() => {
-              try {
-                URL.revokeObjectURL(blobUrl!);
-              } catch {}
-            }, 10000);
-          }
-
-          textureCache.set(url, texture);
-          texturePromiseCache.delete(url);
-          resolve(texture);
-        },
-        undefined,
-        (err) => {
-          if (blobUrl) {
-            try {
-              URL.revokeObjectURL(blobUrl);
-            } catch {}
-          }
-          texturePromiseCache.delete(url);
-          reject(err);
-        }
-      );
-    });
   })();
 
   texturePromiseCache.set(url, loadPromise);

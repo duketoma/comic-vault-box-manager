@@ -278,26 +278,56 @@ export function buildStorageBoxMesh(
   return boxGroup;
 }
 
+export interface BoxDividerInfo {
+  key: string;
+  label: string;
+  isEvent: boolean;
+}
+
 /**
- * Create a crisp archival white plastic series divider tab texture
+ * Resolves the 3D box divider group for a comic:
+ * - Comics belonging to a crossover Event share a single Event divider (no per-title dividers inside an Event).
+ * - Non-event comics group by seriesName (falling back to title).
  */
-function createDividerTabTexture(seriesLabel: string): THREE.CanvasTexture {
+export function getBoxDividerInfo(comic: Pick<ComicBook, 'event' | 'seriesName' | 'title'>): BoxDividerInfo | null {
+  const eventLabel = (comic.event || '').trim();
+  if (eventLabel) {
+    return {
+      key: `event:${eventLabel.toLowerCase()}`,
+      label: eventLabel,
+      isEvent: true,
+    };
+  }
+
+  const seriesLabel = (comic.seriesName || comic.title || '').trim();
+  if (!seriesLabel) return null;
+  return {
+    key: `series:${seriesLabel.toLowerCase()}`,
+    label: seriesLabel,
+    isEvent: false,
+  };
+}
+
+/**
+ * Create a crisp archival plastic divider tab texture (white for Series, purple-tinted for Events)
+ */
+function createDividerTabTexture(label: string, isEvent = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = isEvent ? '#f5f3ff' : '#f8fafc';
     ctx.fillRect(0, 0, 256, 64);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = isEvent ? '#8b5cf6' : '#cbd5e1';
+    ctx.lineWidth = isEvent ? 5 : 4;
     ctx.strokeRect(2, 2, 252, 60);
 
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillStyle = isEvent ? '#4c1d95' : '#0f172a';
+    ctx.font = 'bold 21px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    const upper = seriesLabel.toUpperCase();
-    const trimmed = upper.length > 16 ? `${upper.slice(0, 15)}…` : upper;
+    const rawText = isEvent ? `⚡ ${label.toUpperCase()}` : label.toUpperCase();
+    const trimmed = rawText.length > 17 ? `${rawText.slice(0, 16)}…` : rawText;
     ctx.fillText(trimmed, 128, 40);
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -482,56 +512,62 @@ export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Gr
     group.add(boxMesh);
   }
 
-  // 2. Build comic meshes & automatic Series Divider Tabs (skip dividers for scattered Box #0)
+  // 2. Build comic meshes & automatic Series / Event Divider Tabs (skip dividers for scattered Box #0)
   const dividerMat = new THREE.MeshStandardMaterial({
     color: 0xf1f5f9,
     roughness: 0.45,
     metalness: 0.05,
   });
+  const eventDividerMat = new THREE.MeshStandardMaterial({
+    color: 0xede9fe,
+    roughness: 0.42,
+    metalness: 0.06,
+  });
   const dividerBodyGeo = new THREE.BoxGeometry(COMIC_DIMENSIONS.WIDTH + 0.06, COMIC_DIMENSIONS.HEIGHT + 0.04, 0.015);
   const dividerTabGeo = new THREE.BoxGeometry(0.92, 0.28, 0.018);
 
-  let lastSeriesKey = '';
+  let lastDividerKey = '';
   let dividerCount = 0;
-  const MAX_DIVIDERS = 24;
+  const MAX_DIVIDERS = 120;
 
   for (let i = 0; i < stack.comics.length; i++) {
     const comicGeo = stack.comics[i];
-    const seriesLabel = (comicGeo.comic.seriesName || comicGeo.comic.title || '').trim();
-    const seriesKey = seriesLabel.toLowerCase();
+    const dividerInfo = getBoxDividerInfo(comicGeo.comic);
 
-    // Insert archival series divider tab whenever the series changes (grouped so it leans with the stack)
-    if (!isTableScatter && seriesKey && seriesKey !== lastSeriesKey && dividerCount < MAX_DIVIDERS) {
-      lastSeriesKey = seriesKey;
+    // Insert archival divider tab whenever the Event or Series changes (comics in the same Event share one divider)
+    if (!isTableScatter && dividerInfo && dividerInfo.key !== lastDividerKey && dividerCount < MAX_DIVIDERS) {
+      lastDividerKey = dividerInfo.key;
       const tabSlot = dividerCount % 3; // stagger left (-0.7), center (0), right (+0.7)
       const tabOffsetX = (tabSlot - 1) * 0.72;
       const dividerZ = comicGeo.position.z + comicGeo.thickness / 2 + 0.012;
+      const bodyMat = dividerInfo.isEvent ? eventDividerMat : dividerMat;
 
       const dividerGroup = new THREE.Group();
       dividerGroup.position.set(0, comicGeo.position.y + 0.02, dividerZ);
       dividerGroup.userData = {
         isDivider: true,
+        isEventDivider: dividerInfo.isEvent,
         stackIndex: i,
         basePosition: dividerGroup.position.clone(),
         targetFlipRotX: 0,
         targetFlipOffsetZ: 0,
       };
 
-      const divMesh = new THREE.Mesh(dividerBodyGeo, dividerMat);
+      const divMesh = new THREE.Mesh(dividerBodyGeo, bodyMat);
       divMesh.position.set(0, 0, 0);
       dividerGroup.add(divMesh);
 
-      const tabTex = createDividerTabTexture(seriesLabel);
+      const tabTex = createDividerTabTexture(dividerInfo.label, dividerInfo.isEvent);
       const tabFaceMat = new THREE.MeshStandardMaterial({
         map: tabTex,
         roughness: 0.4,
         metalness: 0.05,
       });
       const tabMesh = new THREE.Mesh(dividerTabGeo, [
-        dividerMat,
-        dividerMat,
-        dividerMat,
-        dividerMat,
+        bodyMat,
+        bodyMat,
+        bodyMat,
+        bodyMat,
         tabFaceMat,
         tabFaceMat,
       ]);

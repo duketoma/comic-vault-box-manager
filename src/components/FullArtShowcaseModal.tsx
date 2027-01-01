@@ -172,7 +172,7 @@ export const FullArtShowcaseModal: React.FC<FullArtShowcaseModalProps> = ({
       className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col select-none overflow-hidden"
     >
       {/* Top Floating Control Bar */}
-      <div className="absolute top-0 inset-x-0 z-30 flex items-center justify-between p-4 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+      <div className="absolute top-0 inset-x-0 z-30 flex items-center justify-between pb-4 safe-header-pad bg-gradient-to-b from-black/80 via-black/40 to-transparent">
         {/* Left: Comic Title & Info Badge */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2 rounded-xl bg-purple-600/30 border border-purple-500/40 text-purple-300 shadow-lg">

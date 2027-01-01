@@ -64,19 +64,23 @@ export const Box3DVisualizerModal: React.FC<Box3DVisualizerModalProps> = ({
   return (
     <div 
       {...backdropClose}
-      className={`fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center safe-top safe-bottom select-none ${
+      className={`fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center select-none ${
         isFullscreen ? 'p-0' : 'p-0 sm:p-4'
       }`}
     >
       <div
-        className={`bg-white dark:bg-slate-900 border-0 shadow-2xl flex flex-col overflow-hidden transition-all ${
+        className={`bg-white dark:bg-slate-900 border-0 shadow-2xl flex flex-col overflow-hidden transition-all safe-bottom ${
           isFullscreen
             ? 'w-full h-full rounded-none'
             : 'sm:border border-slate-200 dark:border-slate-800 w-full h-full sm:w-11/12 sm:h-5/6 sm:rounded-2xl'
         }`}
       >
         {/* Header with Full Screen & accessible close button */}
-        <div className="flex items-center justify-between bg-gradient-to-r from-slate-900 to-slate-800 text-white px-4 sm:px-6 py-2.5 sm:py-3.5 border-b border-slate-700/60 shrink-0">
+        <div
+          className={`flex items-center justify-between bg-gradient-to-r from-slate-900 to-slate-800 text-white pb-2.5 sm:py-3.5 border-b border-slate-700/60 shrink-0 ${
+            isFullscreen ? 'safe-header-pad' : 'safe-header-pad sm:px-6'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="text-base sm:text-xl font-bold truncate">3D Box Visualizer</h1>
             <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider shrink-0">

@@ -32,13 +32,28 @@ html, body {
   max-width: 100%;
 }
 
-/* Safe Area Insets for Android Notches & Navigation Bar */
+/* Safe Area Insets for Android Notches, Status Bar & Navigation Bar */
+:root {
+  --safe-top-fallback: 0px;
+}
+
+html.native-android {
+  /* Fallback when Android edge-to-edge WebView reports 0px for env(safe-area-inset-top) */
+  --safe-top-fallback: 36px;
+}
+
 .safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: max(env(safe-area-inset-top, 0px), var(--safe-top-fallback, 0px));
 }
 
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-header-pad {
+  padding-top: calc(max(env(safe-area-inset-top, 0px), var(--safe-top-fallback, 0px)) + 0.625rem);
+  padding-left: calc(env(safe-area-inset-left, 0px) + 1rem);
+  padding-right: calc(env(safe-area-inset-right, 0px) + 1rem);
 }
 
 /* Cross-browser scrollbar hiding utility */
