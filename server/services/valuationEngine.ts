@@ -39,7 +39,7 @@ export interface ComicValuationInput {
 interface RawMarketQuote {
   matchedTitle: string;
   matchedYear?: number;
-  source: 'PriceCharting' | 'eBay Market' | 'Era Guide (Estimate)';
+  source: 'PriceCharting' | 'eBay Browse API' | 'eBay Market' | 'Era Guide (Estimate)';
   sourceUrl: string;
   baseNearMintValue: number;
   ungradedValue?: number;
@@ -53,6 +53,93 @@ interface RawMarketQuote {
 
 const QUOTE_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const quoteCache = new Map<string, RawMarketQuote>();
+
+// Bot-block / rate-limit cooldown for PriceCharting HTML scraping (10 minutes)
+const PRICECHARTING_COOLDOWN_MS = 10 * 60 * 1000;
+let priceChartingCooldownUntil = 0;
+
+function isBotChallengeHtml(html: string): boolean {
+  return /just a moment\.\.\.|cf-browser-verification|attention required!\s*\|\s*cloudflare|enable javascript and cookies to continue|pardon our interruption/i.test(
+    html.slice(0, 4000)
+  );
+}
+
+function markPriceChartingCooldown(reason: string): void {
+  priceChartingCooldownUntil = Date.now() + PRICECHARTING_COOLDOWN_MS;
+  console.warn(
+    `[ValuationEngine] PriceCharting bot/rate-limit detected (${reason}); cooling down for 10m and falling back to eBay API.`
+  );
+}
+
+// Official eBay Browse API OAuth 2.0 Client Credentials token cache
+interface EbayTokenCache {
+  accessToken: string;
+  expiresAt: number;
+}
+let ebayTokenCache: EbayTokenCache | null = null;
+let ebayAuthCooldownUntil = 0;
+const EBAY_AUTH_COOLDOWN_MS = 5 * 60 * 1000;
+
+function getEbayApiConfig(): { clientId: string; clientSecret: string; apiBase: string } | null {
+  const clientId = process.env.EBAY_CLIENT_ID?.trim();
+  const clientSecret = process.env.EBAY_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) return null;
+  const env = (process.env.EBAY_ENVIRONMENT || 'production').trim().toLowerCase();
+  const apiBase = env === 'sandbox' ? 'https://api.sandbox.ebay.com' : 'https://api.ebay.com';
+  return { clientId, clientSecret, apiBase };
+}
+
+async function getEbayAccessToken(): Promise<{ accessToken: string; apiBase: string } | null> {
+  const cfg = getEbayApiConfig();
+  if (!cfg) return null;
+
+  if (ebayTokenCache && Date.now() < ebayTokenCache.expiresAt - 60_000) {
+    return { accessToken: ebayTokenCache.accessToken, apiBase: cfg.apiBase };
+  }
+  if (Date.now() < ebayAuthCooldownUntil) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const basicAuth = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');
+    const res = await fetch(`${cfg.apiBase}/identity/v1/oauth2/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basicAuth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: 'grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope',
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      ebayAuthCooldownUntil = Date.now() + EBAY_AUTH_COOLDOWN_MS;
+      console.warn(`[ValuationEngine] eBay OAuth token request failed (HTTP ${res.status}); backing off 5m.`);
+      return null;
+    }
+
+    const json = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!json.access_token) {
+      ebayAuthCooldownUntil = Date.now() + EBAY_AUTH_COOLDOWN_MS;
+      return null;
+    }
+
+    const expiresInSec = Math.max(300, Number(json.expires_in) || 7200);
+    ebayTokenCache = {
+      accessToken: json.access_token,
+      expiresAt: Date.now() + expiresInSec * 1000,
+    };
+    return { accessToken: ebayTokenCache.accessToken, apiBase: cfg.apiBase };
+  } catch (err) {
+    ebayAuthCooldownUntil = Date.now() + EBAY_AUTH_COOLDOWN_MS;
+    console.warn('[ValuationEngine] eBay OAuth token error:', (err as Error)?.message || err);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -519,6 +606,10 @@ async function lookupPriceCharting(
     seriesEndYear?: number;
   }
 ): Promise<RawMarketQuote | null> {
+  if (Date.now() < priceChartingCooldownUntil) {
+    return null;
+  }
+
   const year = options?.year;
   const volumeNumber = options?.volumeNumber;
   const seriesStartYear = options?.seriesStartYear;
@@ -589,8 +680,17 @@ async function lookupPriceCharting(
       });
       clearTimeout(timeout);
 
+      if (res.status === 403 || res.status === 429 || res.status === 503) {
+        markPriceChartingCooldown(`HTTP ${res.status}`);
+        return null;
+      }
+
       if (res.ok && !res.url.includes('/search-products')) {
         const html = await res.text();
+        if (isBotChallengeHtml(html)) {
+          markPriceChartingCooldown('Cloudflare challenge');
+          return null;
+        }
         const quote = parsePriceChartingProductPage(html, res.url);
         if (quote && isQuoteCompatibleWithTarget(quote, target)) {
           return quote;
@@ -697,8 +797,17 @@ async function lookupPriceCharting(
       redirect: 'follow',
     });
 
+    if (response.status === 403 || response.status === 429 || response.status === 503) {
+      markPriceChartingCooldown(`HTTP ${response.status}`);
+      return null;
+    }
+
     if (response.ok) {
       const html = await response.text();
+      if (isBotChallengeHtml(html)) {
+        markPriceChartingCooldown('Cloudflare challenge');
+        return null;
+      }
       const finalUrl = response.url || searchUrl;
 
       // Case 1: PriceCharting redirected directly to a single comic product page
@@ -835,8 +944,205 @@ async function lookupPriceCharting(
   }
 }
 
+export interface EbayBrowseItemSummary {
+  title?: string;
+  price?: {
+    value?: string;
+    currency?: string;
+  };
+  buyingOptions?: string[];
+  itemWebUrl?: string;
+}
+
+const EBAY_JUNK_LISTING_PATTERN =
+  /\b(lot|set of|full run|complete run|facsimile|reprint|poster|print only|digital|cgc\s+case|empty\s+box|frame|statue|funko|t-shirt|shirt)\b/i;
+
+const EBAY_GRADED_LISTING_PATTERN =
+  /\b(cgc|cbcs|pgx|9\.8|9\.6|9\.4|9\.2|9\.0|graded|slab)\b/i;
+
+const EBAY_TITLE_STOP_WORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'comic',
+  'comics',
+  'book',
+  'books',
+  'issue',
+  'title',
+  'series',
+  'vol',
+  'volume',
+  'with',
+  'from',
+]);
+
 /**
- * Secondary Free Source: eBay Comics (#259104) Sold / Active Market Comp Aggregator
+ * Pure parser for eBay Browse API itemSummaries -> RawMarketQuote.
+ * Exported for unit testing without network calls.
+ */
+export function parseEbayBrowseItems(
+  items: EbayBrowseItemSummary[],
+  params: {
+    cleanTitle: string;
+    cleanIssue: string;
+    year?: number;
+    volumeNumber?: number;
+    sourceUrl: string;
+  }
+): RawMarketQuote | null {
+  const { cleanTitle, cleanIssue, year, volumeNumber, sourceUrl } = params;
+  const issuePattern = new RegExp(`(?:#|\\bissue\\s*|\\bno\\.?\\s*)0*${escapeRegExp(cleanIssue)}(?!\\d)`, 'i');
+  const titleWords = cleanTitle
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2 && !EBAY_TITLE_STOP_WORDS.has(w));
+  const requiredMatches = titleWords.length >= 2 ? Math.ceil(titleWords.length * 0.5) : titleWords.length;
+
+  const rawPrices: number[] = [];
+  const gradedPrices: number[] = [];
+
+  for (const item of items) {
+    const itemTitle = String(item.title || '').trim();
+    if (!itemTitle) continue;
+    if (!issuePattern.test(itemTitle)) continue;
+    if (EBAY_JUNK_LISTING_PATTERN.test(itemTitle)) continue;
+
+    if (titleWords.length > 0) {
+      const lowerTitle = itemTitle.toLowerCase();
+      let wordMatches = 0;
+      for (const word of titleWords) {
+        if (lowerTitle.includes(word)) wordMatches++;
+      }
+      if (wordMatches < requiredMatches) continue;
+    }
+
+    if (volumeNumber) {
+      const itemVol = parseVolumeNumber({ title: itemTitle });
+      if (itemVol && itemVol !== volumeNumber) continue;
+    }
+    if (year) {
+      const itemYear = extractYearFromTextOrUrl(itemTitle);
+      if (itemYear && Math.abs(itemYear - year) > 3) continue;
+    }
+
+    const currency = (item.price?.currency || 'USD').toUpperCase();
+    if (currency !== 'USD') continue;
+    const price = Number(item.price?.value);
+    if (!Number.isFinite(price) || price <= 0.99 || price > 25000) continue;
+
+    if (EBAY_GRADED_LISTING_PATTERN.test(itemTitle)) {
+      gradedPrices.push(price);
+    } else {
+      rawPrices.push(price);
+    }
+  }
+
+  if (rawPrices.length === 0 && gradedPrices.length === 0) {
+    return null;
+  }
+
+  rawPrices.sort((a, b) => a - b);
+  gradedPrices.sort((a, b) => a - b);
+
+  // Active Buy-It-Now asking prices skew above realized sales, so use the 30th percentile
+  // for a realistic raw Near Mint market estimate.
+  let baseNearMintValue = 0;
+  if (rawPrices.length > 0) {
+    const idx = Math.max(0, Math.min(rawPrices.length - 1, Math.floor(rawPrices.length * 0.3)));
+    baseNearMintValue = rawPrices[idx];
+  } else if (gradedPrices.length > 0) {
+    const lowGraded = gradedPrices[Math.floor(gradedPrices.length * 0.3)];
+    baseNearMintValue = Number((lowGraded * 0.35).toFixed(2));
+  }
+
+  const gradedMedian =
+    gradedPrices.length > 0
+      ? gradedPrices[Math.floor(gradedPrices.length * 0.5)]
+      : undefined;
+
+  return {
+    matchedTitle: `${cleanTitle} #${cleanIssue}${year ? ` (${year})` : ''}`,
+    matchedYear: year,
+    source: 'eBay Browse API',
+    sourceUrl,
+    baseNearMintValue: Number(baseNearMintValue.toFixed(2)),
+    graded92Value: gradedMedian,
+    graded98Value: gradedMedian ? Number((gradedMedian * 1.35).toFixed(2)) : undefined,
+    confidence: rawPrices.length >= 3 ? 'high' : 'medium',
+    fetchedAt: Date.now(),
+  };
+}
+
+/**
+ * Official eBay Browse API Source: Comics (#259104) Fixed-Price Market Comps
+ * Requires EBAY_CLIENT_ID and EBAY_CLIENT_SECRET in server environment.
+ */
+async function lookupEbayBrowseApi(
+  cleanTitle: string,
+  cleanIssue: string,
+  year?: number,
+  volumeNumber?: number
+): Promise<RawMarketQuote | null> {
+  const auth = await getEbayAccessToken();
+  if (!auth) return null;
+
+  const volumeTerm = volumeNumber && volumeNumber > 1 && !year ? ` "Vol ${volumeNumber}"` : '';
+  const query = `"${cleanTitle}" #${cleanIssue}${volumeTerm}${year ? ` ${year}` : ''}`;
+  const humanSearchUrl = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(
+    `${query} -lot -set -run -facsimile -reprint`
+  )}&_sacat=259104&LH_BIN=1`;
+
+  const searchParams = new URLSearchParams({
+    q: query,
+    category_ids: '259104',
+    filter: 'buyingOptions:{FIXED_PRICE},priceCurrency:USD',
+    limit: '50',
+  });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+
+  try {
+    const response = await fetch(
+      `${auth.apiBase}/buy/browse/v1/item_summary/search?${searchParams.toString()}`,
+      {
+        headers: {
+          Authorization: `Bearer ${auth.accessToken}`,
+          'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US',
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      }
+    );
+
+    if (response.status === 401) {
+      // Token may have been revoked or rotated; clear cache once
+      ebayTokenCache = null;
+      return null;
+    }
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as { itemSummaries?: EbayBrowseItemSummary[] };
+    const items = Array.isArray(data.itemSummaries) ? data.itemSummaries : [];
+    if (items.length === 0) return null;
+
+    return parseEbayBrowseItems(items, {
+      cleanTitle,
+      cleanIssue,
+      year,
+      volumeNumber,
+      sourceUrl: humanSearchUrl,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Secondary Free Source (Legacy HTML Fallback): eBay Comics (#259104) Sold / Active Market Comp Aggregator
  */
 async function lookupEbayMarket(
   cleanTitle: string,
@@ -1117,7 +1423,11 @@ export async function lookupComicMarketValue(
     seriesEndYear,
   });
   if (!quote) {
-    quote = await lookupEbayMarket(cleanTitle, cleanIssue, year, volumeNumber);
+    if (getEbayApiConfig()) {
+      quote = await lookupEbayBrowseApi(cleanTitle, cleanIssue, year, volumeNumber);
+    } else {
+      quote = await lookupEbayMarket(cleanTitle, cleanIssue, year, volumeNumber);
+    }
   }
   if (!quote) {
     quote = buildEraGuideFallbackQuote(input, cleanTitle, cleanIssue, year);

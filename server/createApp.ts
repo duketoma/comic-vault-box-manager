@@ -11,6 +11,7 @@ import { valuationRouter } from './routes/valuation';
 import { proposalsRouter } from './routes/proposals';
 import { publishersRouter } from './routes/publishers';
 import { eventsRouter } from './routes/events';
+import { ebayWebhookRouter } from './routes/ebayWebhook';
 import { FIREBASE_PROJECT_ID } from './firebaseAdmin';
 
 /**
@@ -49,6 +50,9 @@ export function createApp(): express.Express {
   });
 
   app.use('/publisher-logos', express.static(path.join(process.cwd(), 'public', 'publisher-logos')));
+
+  // Public webhook endpoints (no Firebase Auth required)
+  app.use(ebayWebhookRouter);
 
   // Mount modular API routers
   app.use(collectionRouter);
