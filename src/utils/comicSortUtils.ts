@@ -1,4 +1,4 @@
-import { ComicBook } from '../types';
+import { ComicBook, EventProfile } from '../types';
 import { parseTitleAndIssue } from './titleParser';
 import { compareComicDates } from './dateUtils';
 import { slugifyEvent, getComicCanonicalOrderKey } from './eventUtils';
@@ -487,6 +487,8 @@ export interface MultiSortOptions {
   criteria: SortCriterion[];
   separateAnnuals: boolean; // default true
   emptyEventPlacement?: 'first' | 'last'; // default 'last'
+  keepSingleTitleEventsInline?: boolean; // default true: single-series story arcs stay inline in their series
+  crossoverEventSlugs?: Set<string>; // precomputed multi-title crossover event slugs
   eventOrderLookup?: Map<string, Map<string, number>>; // canonical reading orders by event slug
 }
 
@@ -631,6 +633,7 @@ export const DEFAULT_MULTI_SORT_OPTIONS: MultiSortOptions = {
   ],
   separateAnnuals: true,
   emptyEventPlacement: 'last',
+  keepSingleTitleEventsInline: true,
 };
 
 export const SORT_FIELD_OPTIONS: { field: ComicSortField; label: string; group: string }[] = [
@@ -712,6 +715,86 @@ export function detectActivePresetId(options: MultiSortOptions): string | null {
 }
 
 /**
+ * Computes the set of event slugs that span 2+ distinct series/titles (true crossover events).
+ * Events whose issues all belong to a single series are treated as single-title story arcs.
+ */
+export function computeCrossoverEventSlugs(
+  comics: Pick<ComicBook, 'event' | 'seriesName' | 'title' | 'fullTitle'>[],
+  eventProfiles?: EventProfile[]
+): Set<string> {
+  const seriesByEvent = new Map<string, Set<string>>();
+
+  for (const comic of comics) {
+    const rawEvent = (comic.event || '').trim();
+    if (!rawEvent) continue;
+    const slug = slugifyEvent(rawEvent);
+    if (!slug) continue;
+    const seriesKey = (comic.seriesName || getComicTitle(comic) || '').trim().toLowerCase();
+    if (!seriesKey) continue;
+    let set = seriesByEvent.get(slug);
+    if (!set) {
+      set = new Set<string>();
+      seriesByEvent.set(slug, set);
+    }
+    set.add(seriesKey);
+  }
+
+  if (Array.isArray(eventProfiles)) {
+    // Merge any alias slugs into the canonical profile slug so multi-title crossovers
+    // with slight spelling variations still resolve together
+    for (const profile of eventProfiles) {
+      const canonicalSlug = profile.slug || slugifyEvent(profile.name || '');
+      if (!canonicalSlug || !Array.isArray(profile.aliases) || profile.aliases.length === 0) continue;
+      const merged = new Set<string>(seriesByEvent.get(canonicalSlug) || []);
+      const aliasSlugs: string[] = [];
+      for (const alias of profile.aliases) {
+        const aSlug = slugifyEvent(alias);
+        if (!aSlug || aSlug === canonicalSlug) continue;
+        aliasSlugs.push(aSlug);
+        const existing = seriesByEvent.get(aSlug);
+        if (existing) {
+          existing.forEach((s) => merged.add(s));
+        }
+      }
+      if (merged.size > 0) {
+        seriesByEvent.set(canonicalSlug, merged);
+        for (const aSlug of aliasSlugs) {
+          seriesByEvent.set(aSlug, merged);
+        }
+      }
+    }
+  }
+
+  const crossovers = new Set<string>();
+  for (const [slug, seriesSet] of seriesByEvent.entries()) {
+    if (seriesSet.size >= 2) {
+      crossovers.add(slug);
+    }
+  }
+  return crossovers;
+}
+
+/**
+ * Returns the effective event name used for grouping/sorting.
+ * When `keepSingleTitleEventsInline` is enabled and `crossoverEventSlugs` is available,
+ * single-title story arcs return '' so they sort inline inside their series by issue number.
+ */
+export function getEffectiveEventName(
+  comic: Pick<ComicBook, 'event'>,
+  options?: Pick<MultiSortOptions, 'keepSingleTitleEventsInline' | 'crossoverEventSlugs'>
+): string {
+  const raw = (comic.event || '').trim();
+  if (!raw) return '';
+  if (options?.keepSingleTitleEventsInline && options.crossoverEventSlugs) {
+    const slug = slugifyEvent(raw);
+    if (!options.crossoverEventSlugs.has(slug)) {
+      return '';
+    }
+  }
+  return raw;
+}
+
+/**
  * Compares two comic books by a specific single field.
  */
 export function compareComicsByField(
@@ -727,8 +810,8 @@ export function compareComicsByField(
       return pubA.localeCompare(pubB, undefined, { numeric: true, sensitivity: 'base' });
     }
     case 'event': {
-      const evA = (a.event || '').trim();
-      const evB = (b.event || '').trim();
+      const evA = getEffectiveEventName(a, options);
+      const evB = getEffectiveEventName(b, options);
       if (!evA && !evB) return 0;
       const placement = options.emptyEventPlacement || 'last';
       if (!evA) return placement === 'last' ? 1 : -1;
@@ -820,8 +903,8 @@ export function compareComicsMultiSort(
       // When comparing two comics within the exact same non-empty Crossover Event,
       // apply canonical event reading order first, then chronological release date.
       if (criterion.field === 'event') {
-        const evA = (a.event || '').trim();
-        const evB = (b.event || '').trim();
+        const evA = getEffectiveEventName(a, options);
+        const evB = getEffectiveEventName(b, options);
         if (evA && evB && slugifyEvent(evA) === slugifyEvent(evB)) {
           const eventSlug = slugifyEvent(evA);
           const orderMap = options.eventOrderLookup?.get(eventSlug);
@@ -861,8 +944,8 @@ export function compareComicsMultiSort(
         // Special case: if sorting by event and one item has no event,
         // ensure empty event stays at the configured placement (e.g. 'last') regardless of direction
         if (criterion.field === 'event') {
-          const evA = (a.event || '').trim();
-          const evB = (b.event || '').trim();
+          const evA = getEffectiveEventName(a, options);
+          const evB = getEffectiveEventName(b, options);
           if ((!evA && evB) || (evA && !evB)) {
             const placement = options.emptyEventPlacement || 'last';
             return placement === 'last' ? (!evA ? 1 : -1) : (!evA ? -1 : 1);
@@ -887,24 +970,33 @@ export function sortComicsMultiSort(
   options: MultiSortOptions
 ): ComicBook[] {
   if (!Array.isArray(comics)) return [];
-  return [...comics].sort((a, b) => compareComicsMultiSort(a, b, options));
+  const effectiveOptions: MultiSortOptions =
+    options.keepSingleTitleEventsInline && !options.crossoverEventSlugs
+      ? { ...options, crossoverEventSlugs: computeCrossoverEventSlugs(comics) }
+      : options;
+  return [...comics].sort((a, b) => compareComicsMultiSort(a, b, effectiveOptions));
 }
 
 /**
  * Sorts comics in canonical Box Organizer order:
  * Publisher (asc) -> Event (asc, empty event placed last so Event comics are first) -> Series Name (asc) -> Issue Number (asc).
- * Annuals are separated.
+ * Annuals are separated, and single-title events stay inline inside their series by default.
  */
 export function sortComicsByBoxOrder(
   comics: ComicBook[],
-  eventOrderLookup?: Map<string, Map<string, number>>
+  eventOrderLookup?: Map<string, Map<string, number>>,
+  options?: {
+    keepSingleTitleEventsInline?: boolean;
+    crossoverEventSlugs?: Set<string>;
+  }
 ): ComicBook[] {
   if (!Array.isArray(comics)) return [];
-  return sortComicsMultiSort(
-    comics,
-    eventOrderLookup
-      ? { ...DEFAULT_MULTI_SORT_OPTIONS, eventOrderLookup }
-      : DEFAULT_MULTI_SORT_OPTIONS
-  );
+  const keepSingleTitleEventsInline = options?.keepSingleTitleEventsInline ?? true;
+  return sortComicsMultiSort(comics, {
+    ...DEFAULT_MULTI_SORT_OPTIONS,
+    keepSingleTitleEventsInline,
+    ...(options?.crossoverEventSlugs ? { crossoverEventSlugs: options.crossoverEventSlugs } : {}),
+    ...(eventOrderLookup ? { eventOrderLookup } : {}),
+  });
 }
 

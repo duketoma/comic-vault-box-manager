@@ -61,6 +61,9 @@ export interface Box3DVisualizerProps {
   allBoxes?: StorageBox[];
   comics: ComicBook[];
   grailComics?: ComicBook[];
+  eventOrderLookup?: Map<string, Map<string, number>>;
+  keepSingleTitleEventsInline?: boolean;
+  crossoverEventSlugs?: Set<string>;
   onSwitchBox?: (box: StorageBox) => void;
   onSelectComic?: (comic: ComicBook) => void;
   onViewFullArt?: (comic: ComicBook) => void;
@@ -74,6 +77,9 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
   allBoxes = [],
   comics: rawComics,
   grailComics = [],
+  eventOrderLookup,
+  keepSingleTitleEventsInline = true,
+  crossoverEventSlugs,
   onSwitchBox,
   onSelectComic,
   onViewFullArt,
@@ -81,7 +87,14 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
   highlightedComicId,
   isFullscreen = false,
 }) => {
-  const comics = useMemo(() => sortComicsByBoxOrder(rawComics), [rawComics]);
+  const comics = useMemo(
+    () =>
+      sortComicsByBoxOrder(rawComics, eventOrderLookup, {
+        keepSingleTitleEventsInline,
+        crossoverEventSlugs,
+      }),
+    [rawComics, eventOrderLookup, keepSingleTitleEventsInline, crossoverEventSlugs]
+  );
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
@@ -228,7 +241,10 @@ export const Box3DVisualizer: React.FC<Box3DVisualizerProps> = ({
       sceneContext.scene.add(roomHandles.group);
 
       // Generate Three.js meshes (storage box container + divider tabs + comics)
-      const meshGroup = buildBoxStackMeshes(boxStack, box);
+      const meshGroup = buildBoxStackMeshes(boxStack, box, {
+        keepSingleTitleEventsInline,
+        crossoverEventSlugs,
+      });
       activeBoxGroupRef.current = meshGroup;
 
       // Store comic meshes & divider groups for interaction & stack leaning

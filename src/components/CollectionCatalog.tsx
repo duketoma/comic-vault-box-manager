@@ -3,7 +3,7 @@ import { ComicBook, EventProfile, PublisherProfile, StorageBox, SeriesIssueTotal
 import { findPublisherProfile } from '../utils/publisherUtils';
 import { buildEventOrderLookup, findEventProfile } from '../utils/eventUtils';
 import { CoverImageStatusFilter, getComicCoverUrl, handleImageError, hasRealCoverUrl, matchesCoverImageStatus } from '../utils/imageUtils';
-import { sortBoxes } from '../utils/boxUtils';
+import { sortBoxes, getBoxDisplayName } from '../utils/boxUtils';
 import { formatPublicationDate, getMonthIndex, getNormalizedComicDate, MONTH_NAMES } from '../utils/dateUtils';
 import { 
   compareComicsByTitleAndIssue, 
@@ -15,6 +15,7 @@ import {
   SORT_PRESETS,
   DEFAULT_MULTI_SORT_OPTIONS,
   compareComicsMultiSort,
+  computeCrossoverEventSlugs,
   detectActivePresetId,
   getSortFieldLabel,
   getSortDirectionLabel,
@@ -340,6 +341,10 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
   const [fullArtComic, setFullArtComic] = useState<ComicBook | null>(null);
   const [isEventEditorOpen, setIsEventEditorOpen] = useState<boolean>(false);
   const eventOrderLookup = useMemo(() => buildEventOrderLookup(eventProfiles), [eventProfiles]);
+  const crossoverEventSlugs = useMemo(
+    () => computeCrossoverEventSlugs(comics, eventProfiles),
+    [comics, eventProfiles]
+  );
   const eventOrderVersion = useMemo(
     () =>
       eventProfiles
@@ -353,7 +358,10 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && Array.isArray(parsed.criteria) && parsed.criteria.length > 0) {
-          return parsed;
+          return {
+            ...parsed,
+            keepSingleTitleEventsInline: parsed.keepSingleTitleEventsInline ?? true,
+          };
         }
       }
     } catch (e) {
@@ -621,6 +629,8 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     }).sort((a, b) =>
       compareComicsMultiSort(a, b, {
         ...multiSortOptions,
+        keepSingleTitleEventsInline: multiSortOptions.keepSingleTitleEventsInline ?? true,
+        crossoverEventSlugs,
         eventOrderLookup,
       })
     );
@@ -650,6 +660,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
     selectedEvent,
     coverImageStatus,
     eventOrderLookup,
+    crossoverEventSlugs,
     startDate,
     endDate,
     yearRange,
@@ -1210,7 +1221,7 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
               <option value="all">All Boxes ({boxes.filter(b => b.id > 0).length + 1})</option>
               <option value="0">Box #0: Unallocated / Staging Queue</option>
               {sortBoxes(boxes).filter(b => b.id > 0).map(b => (
-                <option key={b.id} value={b.id.toString()}>Box #{b.id}: {b.name.split('-')[1] || b.name}</option>
+                <option key={b.id} value={b.id.toString()}>Box #{b.id}: {getBoxDisplayName(b)}</option>
               ))}
             </select>
           </div>
@@ -1393,6 +1404,25 @@ export const CollectionCatalog: React.FC<CollectionCatalogProps> = ({
             title="Toggle keeping Annuals grouped together separate from regular numbered titles"
           >
             <span>Annuals: {multiSortOptions.separateAnnuals ? 'Separate ✓' : 'Interleaved'}</span>
+          </button>
+
+          {/* Single-Title Events Inline Badge Button */}
+          <button
+            type="button"
+            onClick={() => updateMultiSortOptions({
+              ...multiSortOptions,
+              keepSingleTitleEventsInline: !(multiSortOptions.keepSingleTitleEventsInline ?? true),
+            })}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+              (multiSortOptions.keepSingleTitleEventsInline ?? true)
+                ? 'bg-purple-50 dark:bg-purple-950/50 text-purple-800 dark:text-purple-300 border-purple-300 dark:border-purple-700/80'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+            }`}
+            title="Keep single-series story arcs inline in their title run instead of pulling them to the Events section"
+          >
+            <span>
+              Single-Title Events: {(multiSortOptions.keepSingleTitleEventsInline ?? true) ? 'Inline ✓' : 'With Events'}
+            </span>
           </button>
         </div>
 

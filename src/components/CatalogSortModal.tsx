@@ -139,6 +139,13 @@ export const CatalogSortModal: React.FC<CatalogSortModalProps> = ({
     });
   };
 
+  const handleToggleSingleTitleEventsInline = (checked: boolean) => {
+    onChange({
+      ...options,
+      keepSingleTitleEventsInline: checked,
+    });
+  };
+
   const handleEmptyEventPlacement = (placement: 'first' | 'last') => {
     onChange({
       ...options,
@@ -365,6 +372,29 @@ export const CatalogSortModal: React.FC<CatalogSortModalProps> = ({
                 checked={options.separateAnnuals}
                 onChange={(e) => handleToggleSeparateAnnuals(e.target.checked)}
                 className="w-4 h-4 mt-0.5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500 cursor-pointer shrink-0"
+              />
+            </div>
+
+            {/* Single-Title Events Inline Toggle */}
+            <div className="pt-3 border-t border-slate-200/60 dark:border-slate-700/60 flex items-start justify-between gap-4">
+              <div className="space-y-0.5">
+                <label
+                  htmlFor="inline-single-title-events-toggle"
+                  className="text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                >
+                  Keep single-title story arcs inline within their series
+                </label>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Events contained within a single series stay in normal issue-number order inside that title,
+                  while multi-title crossover events are pulled together into the Events section.
+                </p>
+              </div>
+              <input
+                id="inline-single-title-events-toggle"
+                type="checkbox"
+                checked={options.keepSingleTitleEventsInline ?? true}
+                onChange={(e) => handleToggleSingleTitleEventsInline(e.target.checked)}
+                className="w-4 h-4 mt-0.5 text-purple-600 rounded border-slate-300 focus:ring-purple-500 cursor-pointer shrink-0"
               />
             </div>
 

@@ -422,4 +422,28 @@ assert.deepStrictEqual(
 );
 console.log('✓ separateAnnuals respected in Chronological Release Date sort (asc, desc, interleaved)');
 
+// Single-title story arc vs multi-title crossover event box ordering
+const mixedEventBox: ComicBook[] = [
+  createMockComic({ id: 'uxm-128', publisher: 'Marvel Comics', seriesName: 'Uncanny X-Men', title: 'Uncanny X-Men', issueNumber: '128', publicationYear: 1979 }),
+  createMockComic({ id: 'uxm-129', publisher: 'Marvel Comics', seriesName: 'Uncanny X-Men', title: 'Uncanny X-Men', issueNumber: '129', publicationYear: 1980, event: 'Dark Phoenix Saga' }),
+  createMockComic({ id: 'uxm-130', publisher: 'Marvel Comics', seriesName: 'Uncanny X-Men', title: 'Uncanny X-Men', issueNumber: '130', publicationYear: 1980 }),
+  createMockComic({ id: 'ig-1', publisher: 'Marvel Comics', seriesName: 'Infinity Gauntlet', title: 'Infinity Gauntlet', issueNumber: '1', publicationYear: 1991, publicationDate: '1991-07-01', event: 'Infinity Gauntlet' }),
+  createMockComic({ id: 'ss-51', publisher: 'Marvel Comics', seriesName: 'Silver Surfer', title: 'Silver Surfer', issueNumber: '51', publicationYear: 1991, publicationDate: '1991-06-01', event: 'Infinity Gauntlet' }),
+];
+
+const boxInlineTrue = sortComicsByBoxOrder(mixedEventBox, undefined, { keepSingleTitleEventsInline: true });
+assert.deepStrictEqual(
+  boxInlineTrue.map((c) => c.id),
+  ['ss-51', 'ig-1', 'uxm-128', 'uxm-129', 'uxm-130'],
+  'Default keepSingleTitleEventsInline=true pulls multi-title crossover to front while keeping Dark Phoenix Saga inline inside Uncanny X-Men'
+);
+
+const boxInlineFalse = sortComicsByBoxOrder(mixedEventBox, undefined, { keepSingleTitleEventsInline: false });
+assert.deepStrictEqual(
+  boxInlineFalse.map((c) => c.id),
+  ['uxm-129', 'ss-51', 'ig-1', 'uxm-128', 'uxm-130'],
+  'keepSingleTitleEventsInline=false pulls single-title Dark Phoenix Saga to front with Events'
+);
+console.log('✓ Single-title events stay inline by default and toggle cleanly to Events section');
+
 console.log('\nALL COMIC SORTING & DATE TESTS PASSED SUCCESSFULLY! 🚀');

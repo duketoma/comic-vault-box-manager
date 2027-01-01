@@ -10,6 +10,8 @@ import { ComicBook, StorageBox, StorageBoxType } from '../types';
 import { getStorageBoxPreset } from './boxUtils';
 import { createComicFaceMaterials } from './three-textures';
 import { createCorrugatedCardboardTexture } from './three-room';
+import { computeCrossoverEventSlugs } from './comicSortUtils';
+import { slugifyEvent } from './eventUtils';
 
 /**
  * Physical dimensions for standard American comic books (normalized)
@@ -284,19 +286,37 @@ export interface BoxDividerInfo {
   isEvent: boolean;
 }
 
+export interface BoxDividerOptions {
+  keepSingleTitleEventsInline?: boolean;
+  crossoverEventSlugs?: Set<string>;
+}
+
 /**
  * Resolves the 3D box divider group for a comic:
- * - Comics belonging to a crossover Event share a single Event divider (no per-title dividers inside an Event).
+ * - Comics belonging to a multi-title crossover Event (or any Event when keepSingleTitleEventsInline is false)
+ *   share a single purple Event divider (no per-title dividers inside an Event).
+ * - Single-title events when keepSingleTitleEventsInline is true stay inline under their Series divider.
  * - Non-event comics group by seriesName (falling back to title).
  */
-export function getBoxDividerInfo(comic: Pick<ComicBook, 'event' | 'seriesName' | 'title'>): BoxDividerInfo | null {
+export function getBoxDividerInfo(
+  comic: Pick<ComicBook, 'event' | 'seriesName' | 'title'>,
+  options?: BoxDividerOptions
+): BoxDividerInfo | null {
   const eventLabel = (comic.event || '').trim();
   if (eventLabel) {
-    return {
-      key: `event:${eventLabel.toLowerCase()}`,
-      label: eventLabel,
-      isEvent: true,
-    };
+    const keepInline = options?.keepSingleTitleEventsInline ?? false;
+    const isSingleTitleInline =
+      keepInline &&
+      options?.crossoverEventSlugs !== undefined &&
+      !options.crossoverEventSlugs.has(slugifyEvent(eventLabel));
+
+    if (!isSingleTitleInline) {
+      return {
+        key: `event:${eventLabel.toLowerCase()}`,
+        label: eventLabel,
+        isEvent: true,
+      };
+    }
   }
 
   const seriesLabel = (comic.seriesName || comic.title || '').trim();
@@ -502,9 +522,23 @@ export function createBoxStack(
 /**
  * Create Three.js meshes from a BoxStack (including storage box body and comics)
  */
-export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Group {
+export function buildBoxStackMeshes(
+  stack: BoxStack,
+  box?: StorageBox,
+  dividerOptions?: BoxDividerOptions
+): THREE.Group {
   const group = new THREE.Group();
   const isTableScatter = stack.boxId === 0 || box?.id === 0;
+  const keepSingleTitleEventsInline = dividerOptions?.keepSingleTitleEventsInline ?? true;
+  const resolvedCrossoverSlugs =
+    keepSingleTitleEventsInline
+      ? (dividerOptions?.crossoverEventSlugs ??
+          computeCrossoverEventSlugs(stack.comics.map((cg) => cg.comic)))
+      : undefined;
+  const effectiveDividerOptions: BoxDividerOptions = {
+    keepSingleTitleEventsInline,
+    crossoverEventSlugs: resolvedCrossoverSlugs,
+  };
 
   // 1. Build the physical storage box model (skip for Box #0 scattered tabletop view)
   if (box && !isTableScatter) {
@@ -532,7 +566,7 @@ export function buildBoxStackMeshes(stack: BoxStack, box?: StorageBox): THREE.Gr
 
   for (let i = 0; i < stack.comics.length; i++) {
     const comicGeo = stack.comics[i];
-    const dividerInfo = getBoxDividerInfo(comicGeo.comic);
+    const dividerInfo = getBoxDividerInfo(comicGeo.comic, effectiveDividerOptions);
 
     // Insert archival divider tab whenever the Event or Series changes (comics in the same Event share one divider)
     if (!isTableScatter && dividerInfo && dividerInfo.key !== lastDividerKey && dividerCount < MAX_DIVIDERS) {

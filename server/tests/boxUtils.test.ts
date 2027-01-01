@@ -7,6 +7,8 @@ import {
   needsBoxingAction,
   pullComicToStaging,
   computeBoxInsertionHints,
+  sortBoxes,
+  getBoxDisplayName,
 } from '../../src/utils/boxUtils';
 import { sortComicsByBoxOrder } from '../../src/utils/comicSortUtils';
 import { calculateBoxInnerDimensions, createBoxStack } from '../../src/utils/three-geometry';
@@ -113,6 +115,25 @@ async function runTests() {
   assert.equal(hint!.prevComic?.id, 'c-1');
   assert.equal(hint!.nextComic?.id, 'c-3');
   console.log('✓ Test 4 Passed: Pull-to-staging and Boxing Assistant insertion hints verified.');
+
+  // 5. Box sorting strictly by internal box ID + display name prefix stripping
+  const unsortedBoxes: StorageBox[] = [
+    { id: 10, name: 'Spider-Man', location: 'Closet', maxCapacity: 150, colorTag: '#3B82F6' },
+    { id: 2, name: 'X-Men 2099', location: 'Closet', maxCapacity: 150, colorTag: '#3B82F6' },
+    { id: 1, name: '01 - Avengers & Marvel', location: 'Closet', maxCapacity: 150, colorTag: '#3B82F6' },
+    { id: 0, name: 'Unallocated Staging', location: 'Desk', maxCapacity: 150, colorTag: '#F59E0B' },
+    { id: 3, name: 'Fantastic Four (1990s)', location: 'Closet', maxCapacity: 150, colorTag: '#3B82F6' },
+  ];
+  assert.deepEqual(
+    sortBoxes(unsortedBoxes).map((b) => b.id),
+    [0, 1, 2, 3, 10],
+    'sortBoxes must order by internal numeric id, ignoring numbers inside box names like 2099 or 1990s'
+  );
+  assert.equal(getBoxDisplayName({ id: 1, name: '01 - Avengers & Marvel' }), 'Avengers & Marvel');
+  assert.equal(getBoxDisplayName({ id: 2, name: 'Box 02 - Spider-Man' }), 'Spider-Man');
+  assert.equal(getBoxDisplayName({ id: 10, name: 'Spider-Man' }), 'Spider-Man');
+  assert.equal(getBoxDisplayName({ id: 4, name: 'X-Men & X-Force' }), 'X-Men & X-Force');
+  console.log('✓ Test 5 Passed: sortBoxes uses internal ID and getBoxDisplayName preserves hyphenated titles.');
 
   console.log('\nAll Storage Box Size & Type unit tests passed!');
 }

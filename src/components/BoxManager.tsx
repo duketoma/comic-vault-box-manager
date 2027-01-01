@@ -11,6 +11,7 @@ import {
 import { getComicCoverUrl, handleImageError } from '../utils/imageUtils';
 import {
   sortBoxes,
+  getBoxDisplayName,
   isTrueProposedMove,
   needsBoxingAction,
   pullComicToStaging,
@@ -18,7 +19,7 @@ import {
   normalizeBoxType,
   getStorageBoxPreset,
 } from '../utils/boxUtils';
-import { sortComicsByBoxOrder } from '../utils/comicSortUtils';
+import { sortComicsByBoxOrder, computeCrossoverEventSlugs } from '../utils/comicSortUtils';
 import { readSanitizedNumericInput } from '../utils/numericInput';
 import { buildEventOrderLookup } from '../utils/eventUtils';
 import { fetchBoxComics } from '../services/postgresService';
@@ -91,6 +92,31 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
   const [targetBulkBoxId, setTargetBulkBoxId] = useState<number>(boxes[0]?.id || 1);
 
   const eventOrderLookup = useMemo(() => buildEventOrderLookup(eventProfiles), [eventProfiles]);
+  const crossoverEventSlugs = useMemo(
+    () => computeCrossoverEventSlugs(comics, eventProfiles),
+    [comics, eventProfiles]
+  );
+  const [keepSingleTitleEventsInline, setKeepSingleTitleEventsInline] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('comic_vault_box_inline_single_title_events');
+      if (saved !== null) return saved === 'true';
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  });
+
+  const handleToggleSingleTitleEventsInline = () => {
+    setKeepSingleTitleEventsInline((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('comic_vault_box_inline_single_title_events', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const stagedForBoxingCount = useMemo(() => comics.filter(needsBoxingAction).length, [comics]);
   
   // Wishlist Projection Mode Toggle & Expansion Box Type Preset
@@ -195,7 +221,8 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
       // Current Comics in Box (respecting Wishlist toggle setting)
       const currentComics = sortComicsByBoxOrder(
         activeStatsComics.filter((c) => (c.currentBoxId ?? 0) === box.id),
-        eventOrderLookup
+        eventOrderLookup,
+        { keepSingleTitleEventsInline, crossoverEventSlugs }
       );
       const currentUsedThickness = currentComics.reduce((sum, c) => sum + (c.sizeThickness || 1.0), 0);
       const currentCount = currentComics.length;
@@ -209,7 +236,8 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
           const targetBox = hasValidProposed ? Number(c.proposedBoxId) : Number(c.currentBoxId ?? 0);
           return targetBox === box.id;
         }),
-        eventOrderLookup
+        eventOrderLookup,
+        { keepSingleTitleEventsInline, crossoverEventSlugs }
       );
       const proposedUsedThickness = proposedComics.reduce((sum, c) => sum + (c.sizeThickness || 1.0), 0);
       const proposedCount = proposedComics.length;
@@ -229,7 +257,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
         isProposedOverCapacity: box.id !== 0 && proposedUsedThickness > box.maxCapacity,
       };
     });
-  }, [boxes, activeStatsComics, eventOrderLookup]);
+  }, [boxes, activeStatsComics, eventOrderLookup, keepSingleTitleEventsInline, crossoverEventSlugs]);
 
   // Count total proposed relocations
   const proposedRelocationsCount = useMemo(() => {
@@ -403,7 +431,12 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
 
   // 3D Visualizer
   const handleOpen3DViewer = async (box: StorageBox) => {
-    const localOrdered = sortComicsByBoxOrder(comics.filter((c) => c.currentBoxId === box.id));
+    const sortOpts = { keepSingleTitleEventsInline, crossoverEventSlugs };
+    const localOrdered = sortComicsByBoxOrder(
+      comics.filter((c) => c.currentBoxId === box.id),
+      eventOrderLookup,
+      sortOpts
+    );
     setSelected3DBox(box);
     setBox3DComics(localOrdered);
     setIs3DViewerOpen(true);
@@ -412,7 +445,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
     try {
       // Fetch ordered comics from backend and only update state if contents differ
       const result = await fetchBoxComics(box.id);
-      const fetchedOrdered = sortComicsByBoxOrder(result.comics);
+      const fetchedOrdered = sortComicsByBoxOrder(result.comics, eventOrderLookup, sortOpts);
       const isSame =
         fetchedOrdered.length === localOrdered.length &&
         fetchedOrdered.every(
@@ -607,6 +640,22 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                 )}
               </button>
             </div>
+
+            {/* Single-Title Events Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleSingleTitleEventsInline}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                keepSingleTitleEventsInline
+                  ? 'bg-purple-50 dark:bg-purple-950/50 text-purple-800 dark:text-purple-300 border-purple-300 dark:border-purple-700/80'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+              }`}
+              title="Keep single-series story arcs inline in their title run instead of pulling them to the front Events section (applies to Box list & 3D View)"
+            >
+              <span>
+                Single-Title Events: {keepSingleTitleEventsInline ? 'Inline ✓' : 'With Events'}
+              </span>
+            </button>
 
             {/* Add Storage Box Button */}
             {onAddBox && (
@@ -856,7 +905,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate mt-0.5">
-                        {box.name}
+                        {getBoxDisplayName(box)}
                       </div>
                     </div>
 
@@ -1023,7 +1072,7 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
                   />
                   <div className="min-w-0">
                     <h3 className="font-extrabold text-slate-900 dark:text-slate-100 text-base truncate">
-                      {selectedBoxStat.box.id === 0 ? 'Box #0: Unallocated Staging Queue' : `Box #${selectedBoxStat.box.id}: ${selectedBoxStat.box.name}`}
+                      {selectedBoxStat.box.id === 0 ? 'Box #0: Unallocated Staging Queue' : `Box #${selectedBoxStat.box.id}: ${getBoxDisplayName(selectedBoxStat.box)}`}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
@@ -1432,6 +1481,9 @@ export const BoxManager: React.FC<BoxManagerProps> = ({
             box={selected3DBox}
             allBoxes={sortedBoxes}
             comics={box3DComics}
+            eventOrderLookup={eventOrderLookup}
+            keepSingleTitleEventsInline={keepSingleTitleEventsInline}
+            crossoverEventSlugs={crossoverEventSlugs}
             grailComics={inCollectionComics
               .filter((c) => c.coverImage && !c.coverImage.toLowerCase().includes('noimage'))
               .sort((a, b) => (Number(b.estimatedValue) || 0) - (Number(a.estimatedValue) || 0))

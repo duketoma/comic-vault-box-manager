@@ -81,31 +81,44 @@ export function isTrueProposedMove(comic: Partial<ComicBook> | null | undefined)
 
 
 /**
- * Extracts numeric box number from box name or box ID.
- * Handles patterns like "Box #1", "Box #10", "Box 02 - X-Men", "Box 15", "#3", etc.
+ * Returns the internal numeric box ID when present, falling back to parsing
+ * a leading box number from the box name only if `id` is unavailable.
  */
 export function getBoxNumber(box: Partial<StorageBox>): number | null {
   if (!box) return null;
 
+  if (typeof box.id === 'number' && Number.isFinite(box.id)) {
+    return box.id;
+  }
+
   if (box.name) {
-    // Match "Box #10", "Box 10", "Box#10", "Box 01", "#10", or standalone digits
-    const match = box.name.match(/(?:box\s*#?|#)\s*(\d+)/i) || box.name.match(/\b(\d+)\b/);
+    const match = box.name.match(/^\s*(?:box\s*#?|#)?\s*(\d+)\b/i);
     if (match && match[1]) {
       return parseInt(match[1], 10);
     }
-  }
-
-  if (typeof box.id === 'number') {
-    return box.id;
   }
 
   return null;
 }
 
 /**
+ * Returns a clean display name for a storage box, stripping any legacy leading
+ * numeric prefix (e.g. "01 - X-Men" or "Box 02 - Spider-Man") while preserving
+ * hyphens inside actual titles (e.g. "Spider-Man", "X-Men").
+ */
+export function getBoxDisplayName(box: Partial<StorageBox> | null | undefined): string {
+  const raw = (box?.name || '').trim();
+  if (!raw) {
+    return typeof box?.id === 'number' ? `Box #${box.id}` : 'Unnamed Box';
+  }
+  const stripped = raw.replace(/^\s*(?:box\s*#?\s*)?\d+\s*[-–:]\s*/i, '').trim();
+  return stripped || raw;
+}
+
+/**
  * Natural numerical compare helper for StorageBox objects.
- * Orders boxes numerically (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
- * instead of alphabetical string order ("Box #1", "Box #10", "Box #2").
+ * Always orders boxes by their internal numeric box ID (0, 1, 2, ..., 10, 11...)
+ * regardless of whether the box name has a numeric prefix.
  */
 export function compareBoxes(a: StorageBox, b: StorageBox): number {
   if (!a && !b) return 0;
@@ -123,12 +136,8 @@ export function compareBoxes(a: StorageBox, b: StorageBox): number {
     return numA - numB;
   }
 
-  if (a.id !== b.id) {
-    return a.id - b.id;
-  }
-
   // Fallback to natural string compare with numeric sorting enabled
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  return (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' });
 }
 
 /**

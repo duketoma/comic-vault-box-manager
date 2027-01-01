@@ -36,4 +36,27 @@ describe('getBoxDividerInfo', () => {
     assert.equal(ser.isEvent, false);
     assert.notEqual(ev.key, ser.key);
   });
+
+  it('keeps single-title events under their Series divider when keepSingleTitleEventsInline is true', () => {
+    const crossoverSlugs = new Set(['infinity-gauntlet']);
+    const opts = { keepSingleTitleEventsInline: true, crossoverEventSlugs: crossoverSlugs };
+
+    const singleTitleArc = getBoxDividerInfo(
+      { event: 'Dark Phoenix Saga', seriesName: 'Uncanny X-Men', title: 'Uncanny X-Men' },
+      opts
+    );
+    const regularIssue = getBoxDividerInfo(
+      { event: '', seriesName: 'Uncanny X-Men', title: 'Uncanny X-Men' },
+      opts
+    );
+    const crossoverIssue = getBoxDividerInfo(
+      { event: 'Infinity Gauntlet', seriesName: 'Silver Surfer', title: 'Silver Surfer' },
+      opts
+    );
+
+    assert.ok(singleTitleArc && regularIssue && crossoverIssue);
+    assert.equal(singleTitleArc.isEvent, false);
+    assert.equal(singleTitleArc.key, regularIssue.key);
+    assert.equal(crossoverIssue.isEvent, true);
+  });
 });

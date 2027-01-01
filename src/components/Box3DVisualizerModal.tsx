@@ -19,6 +19,9 @@ export interface Box3DVisualizerModalProps {
   allBoxes?: StorageBox[];
   comics: ComicBook[];
   grailComics?: ComicBook[];
+  eventOrderLookup?: Map<string, Map<string, number>>;
+  keepSingleTitleEventsInline?: boolean;
+  crossoverEventSlugs?: Set<string>;
   onSwitchBox?: (box: StorageBox) => void;
   onClose: () => void;
   onUpdateComic?: (comic: ComicBook) => void;
@@ -31,6 +34,9 @@ export const Box3DVisualizerModal: React.FC<Box3DVisualizerModalProps> = ({
   allBoxes,
   comics,
   grailComics,
+  eventOrderLookup,
+  keepSingleTitleEventsInline = true,
+  crossoverEventSlugs,
   onSwitchBox,
   onClose,
   onUpdateComic,
@@ -121,6 +127,9 @@ export const Box3DVisualizerModal: React.FC<Box3DVisualizerModalProps> = ({
               allBoxes={allBoxes}
               comics={comics}
               grailComics={grailComics}
+              eventOrderLookup={eventOrderLookup}
+              keepSingleTitleEventsInline={keepSingleTitleEventsInline}
+              crossoverEventSlugs={crossoverEventSlugs}
               onSwitchBox={onSwitchBox}
               onSelectComic={setSelectedComic}
               onViewFullArt={(comic) => setFullArtComic(comic)}

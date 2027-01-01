@@ -20,7 +20,7 @@ import {
 } from '../services/postgresService';
 import { useAuth } from '../context/AuthContext';
 import { getComicCoverUrl, formatDriveImageUrl, handleImageError, extractDriveFileId } from '../utils/imageUtils';
-import { sortBoxes, isPulledComic, pullComicToStaging } from '../utils/boxUtils';
+import { sortBoxes, getBoxDisplayName, isPulledComic, pullComicToStaging } from '../utils/boxUtils';
 import { formatPublicationDate, formatIsoComicDate, MONTH_NAMES } from '../utils/dateUtils';
 import { getComicSeriesInfo } from '../utils/seriesUtils';
 import { formatComicFullTitle, isYearDesignatedAnnual } from '../utils/comicSortUtils';
@@ -1637,7 +1637,7 @@ export const ComicDetailModal: React.FC<ComicDetailModalProps> = ({
                   <option value={0}>Box #0: Unallocated / Staging Queue</option>
                   {sortBoxes(boxes).map((b) => (
                     <option key={b.id} value={b.id}>
-                      Box #{b.id}: {b.name.split('-')[1] || b.name}
+                      Box #{b.id}: {getBoxDisplayName(b)}
                     </option>
                   ))}
                 </select>

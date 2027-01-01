@@ -15,7 +15,7 @@ import { loadMasterCatalogSnapshot, MasterCatalogSnapshot } from '../services/ma
 import { submitProposal } from '../services/proposalClientService';
 import { useAuth } from '../context/AuthContext';
 import { extractDriveFileId, getComicCoverUrl, handleImageError } from '../utils/imageUtils';
-import { sortBoxes } from '../utils/boxUtils';
+import { sortBoxes, getBoxDisplayName } from '../utils/boxUtils';
 import { MONTH_NAMES, formatIsoComicDate } from '../utils/dateUtils';
 import { formatComicFullTitle } from '../utils/comicSortUtils';
 import { readSanitizedNumericInput } from '../utils/numericInput';
@@ -1085,7 +1085,7 @@ export const AddAndScanModal: React.FC<AddAndScanModalProps> = ({
                     <option value={0}>Box #0: Unallocated / Staging Queue</option>
                     {sortBoxes(boxes).map((b) => (
                       <option key={b.id} value={b.id}>
-                        Box #{b.id}: {b.name.split('-')[1] || b.name}
+                        Box #{b.id}: {getBoxDisplayName(b)}
                       </option>
                     ))}
                   </select>
