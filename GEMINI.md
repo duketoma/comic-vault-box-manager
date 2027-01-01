@@ -56,6 +56,8 @@
    - Native builds in Android Studio or Gradle automatically invoke the `syncWebAssets` Gradle task (defined in `android/app/build.gradle`), which detects changes to `src/`, `package.json`, or web configuration files and runs `npm run android:build` before packaging the APK.
    - When deploying or testing on an Android device via Android Studio or CLI, ensure `npm run android:build` (which executes `vite build && npx cap sync android`) has completed so the latest web bundle and Capacitor plugins are synced.
    - Never push or run native builds assuming the web code updates automatically; verify that `android/app/src/main/assets/public/` contains the latest timestamped bundles.
+   - **Android Fullscreen Safe-Area Clearance (`src/main.tsx`, `src/index.css`)**: `src/main.tsx` stamps `html.native-android` on Capacitor Android so `.safe-header-pad` enforces `max(env(safe-area-inset-top, 0px), var(--safe-top-fallback))` plus left/right cutout insets. Fullscreen modal headers (`Box3DVisualizerModal`, `FullArtShowcaseModal`) must use `.safe-header-pad` rather than combining `safe-top` with `p-0`, preventing top-right close buttons from sitting behind Android status indicators or landscape cutouts.
+   - **Android 3D WebGL Texture Loading (`src/utils/three-textures.ts`)**: Because `CapacitorHttp` patches `window.fetch()` on Android (mangling binary `res.blob()` responses) and Android WebView caches non-CORS `<img>` entries from catalog/box views, load Three.js cover textures first via native `HTMLImageElement` (`crossOrigin="anonymous"`) with a `?cors=1` cache-key, falling back to `/api/proxy-image` via `HTMLImageElement`, bounded by `MAX_CONCURRENT_TEXTURE_LOADS`.
 
 ## Offline-First Persistence & Bidirectional Wi-Fi Sync Invariants
 9. **IndexedDB Local Storage & Sync Outbox (`localDbService.ts` & `syncService.ts`)**:
@@ -76,6 +78,7 @@
    - Scraper candidate ranking must defensively filter common comic filler stop-words (`comic`, `comics`, `title`, `series`, `book`, `issue`, `vol`, `volume`) and enforce a minimum keyword match threshold so unrelated popular `#1` recommendations are never falsely selected.
    - When a search result candidate is selected, follow its product URL to extract exact grade-tier breakdown tables (`gradeTable`) and authoritative Near Mint values (`box_only_price` / 9.2 NM-).
    - Low-confidence fallback estimates (`confidence === 'low'`) must NEVER be stored in long-lived memory caches (`quoteCache`). When refreshing or updating an individual comic, always allow bypassing cache (`bypassCache: true`).
+   - **Official eBay Browse API & PriceCharting Cooldown**: Use Production eBay OAuth Client Credentials (`EBAY_CLIENT_ID` / `EBAY_CLIENT_SECRET`, never Sandbox which has no real listings) via `buy/browse/v1/item_summary/search` (`FIXED_PRICE`, `USD`, category `259104`) with in-memory token caching. When PriceCharting returns `403`/`429`/`503` or a Cloudflare challenge, cool it down for 10 minutes so batch runs route straight to the eBay Browse API.
 
 ## E2E Testing, Debounce Transitions & Spring Animation Invariants
 12. **Playwright Interactions with Debounced Inputs & Spring Physics**:
@@ -122,6 +125,12 @@
    - **Post-Auth Re-Hydration (`App.tsx`)**: In Cloud Functions (`K_SERVICE` / `FUNCTION_TARGET`), `optionalAuth` returns `401` until a Firebase Auth ID token is attached. Any client-side initial hydration fetch targeting an `optionalAuth`-protected `/api/*` endpoint (e.g., `loadCollection()`, `fetchPublishers()`) MUST be re-triggered in the `firebaseUser?.uid` restoration `useEffect`, not only on initial mount.
    - **Firebase Storage Rules Parity (`storage.rules`)**: Whenever adding a new Firebase Cloud Storage prefix served directly to browser `<img>` tags via `?alt=media` (e.g., `publishers/logos/{fileName}`), always add the matching `allow read: if true;` and validated `allow write` rule to `storage.rules` and deploy `storage,firestore:rules` alongside the feature.
    - **Publisher Logo Normalization & Dark-Mode Plaques**: Process uploaded/seeded publisher logos via `server/services/publisherLogoProcessor.ts` (`sharp.trim()` wrapped in try/catch, `fit: 'inside'`, `withoutEnlargement: true`, alpha-preserving `.webp`), render them inside a light neutral plaque (`bg-white/95`) for dark-mode legibility across mixed transparent/opaque sources, and fall back to `/publisher-logos/{slug}.webp` before text initials.
+
+18. **Modal Inputs, Safe Backdrop Dismissal, 3D Event Dividers & Express Public Routes**:
+   - **Numeric Inputs (`src/utils/numericInput.ts`)**: Never bind `<input type="number">` directly to `number` state with `Number(e.target.value)` (clearing snaps `""` → `0`, leaving leading zeros like `"02"` stuck in Chromium/React). Store numeric drafts as `string`, sanitize via `readSanitizedNumericInput(e)`, and normalize on `onBlur`/submit.
+   - **Drag-Safe Backdrop Close (`src/hooks/useBackdropClose.ts`)**: Modals with click-outside dismissal must use `useBackdropClose(onClose)` (requiring both `mousedown` and `click` on `e.currentTarget`) so drag-selecting text inside a field and releasing outside the modal never dismisses it.
+   - **3D Box Event Dividers (`src/utils/three-geometry.ts`)**: Resolve 3D box dividers via `getBoxDividerInfo(comic)` so consecutive issues in the same crossover `event` share one purple Event divider instead of creating per-title dividers inside the event.
+   - **Express Public Router Order (`server/createApp.ts`)**: Always mount unauthenticated public routers (`ebayWebhookRouter`, `aiAndProxyRouter` for `/api/proxy-image`) **before** routers that attach router-level `optionalAuth` (`collectionRouter`, `challengesRouter`, `storageUploadRouter`, `valuationRouter`), otherwise `optionalAuth` intercepts them with `401` on Cloud Functions.
 
 
 
